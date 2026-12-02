@@ -8,6 +8,7 @@ import { locate } from './geo.js';
 import { computeDiagnostics } from './diagnostics.js';
 import { Worker } from 'node:worker_threads';
 import { checkProfile } from './inputcheck.js';
+import { buildTasteIndex, countPossibleMatches, similarPeople, tasteMatch } from './taste.js';
 import { STAR_SIGNS, LISTEN_TIMES } from '../public/js/parse.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -118,7 +119,7 @@ function rateLimit({ windowMs, max }) {
 // Aggregate counts for the public stats panel. Continents are always shown;
 // a country with fewer than `minCount` people is folded into "Other countries"
 // so a lone user in a country can't be singled out.
-export function computeStats(db, minCount = 2) {
+export function computeStats(db, minCount = 2, tasteIndex = null) {
   const profiles = db.allProfiles();
   const byCountry = new Map();
   const byContinent = new Map();
@@ -141,6 +142,9 @@ export function computeStats(db, minCount = 2) {
   return {
     total: profiles.length,
     twinsFound: db.countMutualPairs(),
+    // People who share artists and genre with someone who isn't their twin.
+    possibleMatches: countPossibleMatches(tasteIndex ?? buildTasteIndex(profiles), db.twinPairs()),
+    musicFriends: { open: db.tasteOpenIds().size, connected: db.countFriendPairs() },
     continents: rank(byContinent, 'Unknown', 10, 1),
     countries: rank(byCountry, 'Other countries', 10, minCount),
     minCount,
@@ -196,10 +200,22 @@ export function createApp(db, env = process.env) {
   app.get('/api/health', (req, res) => res.json({ ok: true }));
   app.get('/api/config', (req, res) => res.json({ totalProfiles: db.countProfiles() }));
 
+  // Everyone's artists and genres, indexed. Signups change the profile list all
+  // the time, so a rebuilt index is reused for 30 seconds; the person asking is
+  // always read from their current profile.
+  let taste = null;
+  const tasteIndex = () => {
+    const everyone = db.allProfiles();
+    if (!taste || (taste.list !== everyone && Date.now() - taste.index.builtAt > 30_000)) {
+      taste = { list: everyone, index: buildTasteIndex(everyone) };
+    }
+    return taste.index;
+  };
+
   const statsMin = Number(env.STATS_MIN_COUNT) || 2;
   let statsCache = { at: 0, data: null };
   app.get('/api/stats', readLimiter, (req, res) => {
-    if (Date.now() - statsCache.at > 60_000) statsCache = { at: Date.now(), data: computeStats(db, statsMin) };
+    if (Date.now() - statsCache.at > 60_000) statsCache = { at: Date.now(), data: computeStats(db, statsMin, tasteIndex()) };
     res.json(statsCache.data);
   });
 
@@ -302,6 +318,7 @@ export function createApp(db, env = process.env) {
     const { poolSize, candidates } = cachedCandidates(me, new Set([...asked, ...askedMe]));
 
     res.json({
+      taste: tasteBlock(me, new Set(candidates.map((c) => c.profile.id))),
       poolSize,
       // Things in my own input that may stop my twin from matching (only I see these).
       warnings: checkProfile(me),
@@ -324,6 +341,69 @@ export function createApp(db, env = process.env) {
         };
       }),
     });
+  });
+
+  // People with similar taste who also opted in. Only names and the shared
+  // artists show; contact details only once both pressed "Connect". Twin
+  // candidates are left out so this never reveals a twin early.
+  const MAX_SIMILAR = 20;
+  const tasteBlock = (me, hide) => {
+    const open = db.tasteOpenIds();
+    const keep = (p) => open.has(p.id) && !hide.has(p.id);
+    const hasTaste = Boolean(me.twin?.artists?.length);
+    const matches = hasTaste ? similarPeople(tasteIndex(), me, { keep }) : [];
+    if (!open.has(me.id)) return { open: false, hasTaste, available: matches.length };
+
+    const asked = db.friendsFrom(me.id);
+    const askedMe = db.friendsTo(me.id);
+    const shown = matches.filter((m, i) => i < MAX_SIMILAR || asked.has(m.profile.id) || askedMe.has(m.profile.id));
+    // Keep people you're talking to even if one of you changed their artists since.
+    const listed = new Set(shown.map((m) => m.profile.id));
+    for (const id of new Set([...asked, ...askedMe])) {
+      const p = !listed.has(id) && keep({ id }) && db.getProfile(id);
+      if (p) shown.push({ profile: p, artists: [], sameGenre: false, genre: null });
+    }
+    return {
+      open: true,
+      hasTaste,
+      available: matches.length,
+      people: shown.map(({ profile: p, artists, genre }) => {
+        const iAsked = asked.has(p.id);
+        const theyAsked = askedMe.has(p.id);
+        const connected = iAsked && theyAsked;
+        return { id: p.id, displayName: p.displayName, artists, genre, iAsked, theyAsked, connected, contact: connected ? p.contact : null };
+      }),
+    };
+  };
+
+  app.put('/api/profiles/:id/taste', writeLimiter, (req, res) => {
+    const me = requireOwner(req);
+    const open = req.body?.open === true;
+    db.setTasteOpen(me.id, open);
+    res.json({ open });
+  });
+
+  app.post('/api/profiles/:id/friends', writeLimiter, (req, res) => {
+    const me = requireOwner(req);
+    const open = db.tasteOpenIds();
+    if (!open.has(me.id)) throw new HttpError(400, 'Turn on "people with your taste" first.');
+    const other = db.getProfile(String(req.body?.to ?? ''));
+    if (!other || other.id === me.id || !open.has(other.id)) throw new HttpError(404, 'Person not found.');
+    // Possible twins go through "That's my twin", so names stay hidden until both confirm.
+    if (compareProfiles(me, other, { withChecks: false }).bits >= MIN_BITS) {
+      throw new HttpError(400, 'This person could be your twin: use “That’s my twin” instead.');
+    }
+    if (!db.friendsTo(me.id).has(other.id) && !tasteMatch(me, other)) {
+      throw new HttpError(400, 'Your music taste doesn’t match theirs.');
+    }
+    db.addFriend(me.id, other.id);
+    res.status(201).json({ connected: db.friendsFrom(other.id).has(me.id) });
+  });
+
+  app.delete('/api/profiles/:id/friends/:to', writeLimiter, (req, res) => {
+    const me = requireOwner(req);
+    db.removeFriend(me.id, req.params.to);
+    res.status(204).end();
   });
 
   app.post('/api/profiles/:id/requests', writeLimiter, (req, res) => {
