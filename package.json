@@ -1,0 +1,20 @@
+{
+  "name": "spotify-twin-finder",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Find your Spotify Wrapped 2026 audio twin.",
+  "type": "module",
+  "main": "server/index.js",
+  "engines": {
+    "node": ">=22.9"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server/index.js",
+    "dev": "node --env-file-if-exists=.env --watch server/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^12.11.1",
+    "express": "^5.1.0"
+  }
+}
