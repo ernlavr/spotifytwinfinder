@@ -209,7 +209,8 @@ details.hint a { color: var(--lime); }
 }
 .coffee:hover { transform: translateY(-1px); }
 .coffee-note { color: var(--muted); margin: 24px 0 0; }
-.coffee-note a { color: var(--lime); font-weight: 700; }
+.coffee-note a, .coffee-note a:visited { color: #fff; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.coffee-note a:hover { text-decoration-thickness: 2px; }
 
 @media (max-width: 600px) {
   .row { grid-template-columns: 1fr; }
