@@ -53,7 +53,6 @@ test('music friends: opt-in, no early twin reveal, contacts only after both conn
     const connect = (who, to) => call(`/api/profiles/${who.id}/friends`, { method: 'POST', token: who.token, body: { to: to.id } });
 
     let stats = (await call('/api/stats')).data;
-    assert.equal(stats.possibleMatches, 4); // Ana, Ben, Dee, Eve; Fay shares one artist but not the genre
     assert.deepEqual(stats.musicFriends, { open: 0, connected: 0 });
 
     assert.deepEqual(await tasteOf(ana), { open: false, hasTaste: true, available: 0 });
@@ -89,4 +88,18 @@ test('music friends: opt-in, no early twin reveal, contacts only after both conn
   } finally {
     srv.close();
   }
+});
+
+test('potential matches: likely twin pairs that have not both confirmed', async () => {
+  const { countPotentialPairs } = await import('../server/potential.js');
+  const twin = (id, self, clue, artists) => ({ id, self, twin: { ...clue, artists, genre: 'Pop' } });
+  const a = { place: 'Aachen, Germany', age: 26, starSign: 'Scorpio', joined: '2023-07', listens: 'Afternoon' };
+  const b = { place: 'Copenhagen, Denmark', age: 29, starSign: 'Leo', joined: '2019-03', listens: 'Evening' };
+  const people = [
+    twin('ana', b, a, ['Nice Guys', 'Brenk Sinatra']),
+    twin('ben', a, b, ['Brenk Sinatra', 'Nice Guys']),
+    twin('cy', { place: 'Lima, Peru', age: 50, starSign: 'Aries' }, { place: 'Oslo, Norway', age: 20 }, ['Nice Guys', 'Adele']),
+  ];
+  assert.equal(countPotentialPairs(people), 1);
+  assert.equal(countPotentialPairs(people, new Set(['ana|ben', 'ben|ana'])), 0, 'confirmed pairs are counted as matches instead');
 });
