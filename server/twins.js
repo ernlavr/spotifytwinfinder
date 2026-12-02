@@ -16,7 +16,7 @@
 
 import { normalizeName } from './normalize.js';
 import { parsePlace } from './geo.js';
-import { distanceKm } from './gazetteer.js';
+import { distanceKm, levenshtein } from './gazetteer.js';
 
 // Kept for callers/tests: city key + canonical country (or '').
 export function splitPlace(place) {
@@ -41,7 +41,7 @@ function minDistance(a, b) {
 
 function comparePlace(clue, actual) {
   if (!has(clue) || !has(actual)) return null;
-  const a = parsePlace(clue);
+  const a = parsePlace(clue, { cityFirst: true }); // Spotify's "close to <City, Country>"
   const b = parsePlace(actual);
   const d = a.points.length && b.points.length ? minDistance(a.points, b.points) : null;
   if (d !== null && d <= 30) return { status: 'match', bits: 10 };
@@ -82,13 +82,35 @@ function compareJoined(clue, actual) {
   return { status: 'mismatch', bits: -6 };
 }
 
+// One key per artist spelling: "| Prevail" (OCR for "I Prevail"), "$uicideBoy$" =
+// "Suicideboy$", "HUNTR/X" = "Huntrx", "J Balvin" = "JBalvin",
+// "Florence + The Machine" = "Florence and the Machine".
+export function artistKey(name) {
+  const s = String(name ?? '')
+    .replace(/^\s*\|\s+/, 'I ')
+    .replace(/\$/g, 's')
+    .replace(/\+/g, ' and ')
+    .replace(/[\/\\]/g, '');
+  return normalizeName(s).replace(/ /g, '');
+}
+
+const sameArtist = (a, b) => a === b || (Math.min(a.length, b.length) >= 6 && levenshtein(a, b, 1) <= 1); // "Huntrix"
+
 function compareArtists(a, b) {
   if (!a?.length || !b?.length) return null;
-  const sa = new Set(a.map(normalizeName));
-  const overlap = new Set(b.map(normalizeName).filter((x) => sa.has(x))).size;
+  const ka = [...new Set(a.map(artistKey).filter(Boolean))];
+  const kb = [...new Set(b.map(artistKey).filter(Boolean))];
+  const overlap = ka.filter((x) => kb.some((y) => sameArtist(x, y))).length;
   if (overlap >= 2) return { status: 'match', bits: 14 };
   if (overlap === 1) return { status: 'close', bits: 5 };
   return { status: 'mismatch', bits: -8 };
+}
+
+// "Hip Hop" = "hip-hop" = "HipHop"; "R&B" = "RnB".
+const genreKey = (g) => normalizeName(g).replace(/\br (and|n) b\b|\brnb\b/g, 'rnb').replace(/ /g, '');
+function compareGenre(a, b) {
+  if (!has(a) || !has(b)) return null;
+  return genreKey(a) === genreKey(b) ? { status: 'match', bits: 5 } : { status: 'mismatch', bits: -4 };
 }
 
 function comparePercent(a, b) {
@@ -106,7 +128,7 @@ const PERSON_FIELDS = [
 
 const SHARED_FIELDS = [
   ['artists', 'Connecting artists', compareArtists],
-  ['genre', 'Shared top genre', compareExact(5, -4)],
+  ['genre', 'Shared top genre', compareGenre],
   ['topPercent', 'Top % of listeners', comparePercent],
 ];
 

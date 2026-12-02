@@ -118,7 +118,9 @@ export function parseConnection(text) {
   const flat = clean(text).replace(/\s+/g, ' ');
   const out = {};
   const hop = flat.match(/hop from (.+?) to (.+?) without/i);
-  if (hop) out.artists = [hop[1].trim(), hop[2].trim()];
+  // OCR often reads a capital I as "|" ("| Prevail").
+  const fixI = (a) => a.trim().replace(/^\|\s+/, 'I ');
+  if (hop) out.artists = [fixI(hop[1]), fixI(hop[2])];
   const pct = flat.match(/top\s*(\d+(?:[.,]\d+)?)\s*%/i);
   if (pct) out.topPercent = Number(pct[1].replace(',', '.'));
   const genre = flat.match(/share (.+?) as\s*a\s*top genre/i);
