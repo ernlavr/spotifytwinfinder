@@ -177,6 +177,14 @@ details.clues[open] > summary::before { content: '▾ '; }
 .share .opt { font-weight: 400; }
 
 .footer { text-align: center; color: var(--muted); font-size: .8rem; padding: 24px 16px; }
+.footer p { margin: 12px 0 0; }
+.coffee {
+  display: inline-block; padding: 8px 16px; border-radius: 999px; font-weight: 700; font-size: .9rem;
+  color: #111; background: #ffdd00; text-decoration: none; transition: transform .12s ease;
+}
+.coffee:hover { transform: translateY(-1px); }
+.coffee-note { color: var(--muted); margin: 24px 0 0; }
+.coffee-note a { color: var(--lime); font-weight: 700; }
 
 @media (max-width: 600px) {
   .row { grid-template-columns: 1fr; }
