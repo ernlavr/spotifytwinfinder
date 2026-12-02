@@ -79,16 +79,24 @@ export function openDatabase(file = DB_PATH) {
       updatedAt: r.updated_at,
     };
 
+  // Every results page scans everyone, so keep the parsed list in memory and
+  // reread it only after a write. Callers must not modify the returned objects.
+  let everyone = null;
+  const changed = (result) => {
+    everyone = null;
+    return result;
+  };
+
   return {
     raw: db,
-    insertProfile: (p) => stmt.insert.run(toRow(p)),
-    updateProfile: (p) => stmt.update.run(toRow(p)),
+    insertProfile: (p) => changed(stmt.insert.run(toRow(p))),
+    updateProfile: (p) => changed(stmt.update.run(toRow(p))),
     getProfile: (id) => fromRow(stmt.get.get(id)),
     // Matching scans everyone in memory: fine up to ~100k profiles.
-    allProfiles: () => stmt.all.all().map(fromRow),
-    deleteProfile: (id) => stmt.remove.run(id).changes > 0,
+    allProfiles: () => (everyone ??= stmt.all.all().map(fromRow)),
+    deleteProfile: (id) => changed(stmt.remove.run(id).changes > 0),
     countProfiles: () => stmt.count.get().n,
-    purgeOlderThan: (days) => stmt.purge.run(`-${Number(days)} days`).changes,
+    purgeOlderThan: (days) => changed(stmt.purge.run(`-${Number(days)} days`).changes),
     addRequest: (from, to) => stmt.addRequest.run(from, to),
     removeRequest: (from, to) => stmt.removeRequest.run(from, to),
     requestsFrom: (id) => new Set(stmt.requestsFrom.all(id).map((r) => r.to_id)),

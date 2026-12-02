@@ -10,10 +10,49 @@ import zlib from 'node:zlib';
 const DATA = new URL('../data/cities.tsv.gz', import.meta.url);
 
 // Compact storage: one slot per city in typed arrays, names map to slot numbers.
-let lat, lon, pop, cc, admin;
+let lat, lon, pop, cc, admin, names;
 let index = null; // Map<key, slot | slot[]> sorted by population (one city = plain number)
-let byCountry = null; // Map<cc, string[] keys> for fuzzy lookups
-let bigKeys = []; // names of cities with 100k+ people, for typo lookups without a country
+// Key lists for the inexact lookups. Built once so a lookup only touches the
+// names it could match: each key's space-less form, positions grouped by that
+// form's length (typos), and positions sorted by key and by space-less form
+// (cut-off names are a prefix range found by binary search).
+let byCountry = null; // per country code: Set of keys, replaced by its key list on first use
+const EMPTY = keyList([]);
+let bigKeys = EMPTY; // cities with 50k+ people: typo lookups when no country is known
+let mediumKeys = EMPTY; // cities with 15k+ people: cut-off names when no country is known
+const listFor = (code) => {
+  let v = byCountry.get(code);
+  if (!v) return EMPTY;
+  if (v instanceof Set) byCountry.set(code, (v = keyList([...v])));
+  return v;
+};
+const bigList = () => (Array.isArray(bigKeys) ? (bigKeys = keyList(bigKeys)) : bigKeys);
+const mediumList = () => (Array.isArray(mediumKeys) ? (mediumKeys = keyList(mediumKeys)) : mediumKeys);
+
+function keyList(keys) {
+  const sq = keys.map((k) => (k.includes(' ') ? k.replace(/ /g, '') : k));
+  const byLen = new Map();
+  sq.forEach((k, i) => {
+    let list = byLen.get(k.length);
+    if (!list) byLen.set(k.length, (list = []));
+    list.push(i);
+  });
+  const order = (arr) => Int32Array.from(arr.keys()).sort((x, y) => (arr[x] < arr[y] ? -1 : arr[x] > arr[y] ? 1 : 0));
+  return { keys, sq, byLen, byKey: order(keys), bySq: order(sq) };
+}
+
+// Positions (via the sorted `order`) of entries in `arr` that start with `prefix`.
+// With `exactOnly`, just the entries equal to `prefix`.
+function* withPrefix(arr, order, prefix, exactOnly = false) {
+  let lo = 0;
+  let hi = order.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (arr[order[mid]] < prefix) lo = mid + 1;
+    else hi = mid;
+  }
+  for (let i = lo; i < order.length && (exactOnly ? arr[order[i]] === prefix : arr[order[i]].startsWith(prefix)); i++) yield order[i];
+}
 
 export function initGazetteer(keyFn) {
   index = new Map();
@@ -32,6 +71,7 @@ export function initGazetteer(keyFn) {
   pop = new Uint32Array(n);
   cc = new Array(n);
   admin = new Array(n);
+  names = new Array(n);
   const intern = new Map();
   const str = (v) => {
     let x = intern.get(v);
@@ -55,6 +95,7 @@ export function initGazetteer(keyFn) {
     const [name, alt, c, a, p, la, lo] = lines[i].split('\t');
     cc[i] = str(c);
     admin[i] = str(a);
+    names[i] = name.replace(/,/g, ''); // display name for suggestions ("Washington D.C.")
     pop[i] = Number(p);
     lat[i] = Number(la);
     lon[i] = Number(lo);
@@ -62,41 +103,93 @@ export function initGazetteer(keyFn) {
     add(alt, i);
   }
   for (const list of index.values()) if (typeof list !== 'number') list.sort((x, y) => pop[y] - pop[x]);
-  for (const [c, keys] of country) byCountry.set(c, [...keys]);
-  bigKeys = [...index].filter(([, v]) => pop[typeof v === 'number' ? v : v[0]] >= 100_000).map(([k]) => k);
+  // Lists are indexed on first use: most countries never need it.
+  for (const [c, keys] of country) byCountry.set(c, keys);
+  const topPop = (v) => pop[typeof v === 'number' ? v : v[0]];
+  bigKeys = [...index].filter(([, v]) => topPop(v) >= 50_000).map(([k]) => k);
+  mediumKeys = [...index].filter(([, v]) => topPop(v) >= 15_000).map(([k]) => k);
 }
 
 const slots = (k) => {
   const v = index.get(k);
   return v === undefined ? [] : typeof v === 'number' ? [v] : v;
 };
-const rec = (i) => ({ cc: cc[i], admin: admin[i], pop: pop[i], lat: lat[i], lon: lon[i] });
+const rec = (i) => ({ name: names[i], cc: cc[i], admin: admin[i], pop: pop[i], lat: lat[i], lon: lon[i] });
 
+// Edit distance where swapping two neighbouring letters counts once ("bosie" ->
+// "boise"). Gives up early once the distance must exceed `max`. Runs millions of
+// times while reading places, so it reuses three rows instead of allocating.
+let rowA = new Int32Array(64);
+let rowB = new Int32Array(64);
+let rowC = new Int32Array(64);
 function levenshtein(a, b, max) {
-  if (Math.abs(a.length - b.length) > max) return max + 1;
-  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    const cur = [i];
+  const n = a.length;
+  const m = b.length;
+  if (Math.abs(n - m) > max) return max + 1;
+  if (m + 1 > rowA.length) {
+    rowA = new Int32Array(m + 1);
+    rowB = new Int32Array(m + 1);
+    rowC = new Int32Array(m + 1);
+  }
+  let prev2 = rowA; // row i-2
+  let prev = rowB; // row i-1
+  let cur = rowC;
+  for (let j = 0; j <= m; j++) prev[j] = j;
+  for (let i = 1; i <= n; i++) {
+    const ai = a.charCodeAt(i - 1);
+    const aPrev = i > 1 ? a.charCodeAt(i - 2) : -1;
+    cur[0] = i;
     let rowMin = i;
-    for (let j = 1; j <= b.length; j++) {
-      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-      if (cur[j] < rowMin) rowMin = cur[j];
+    for (let j = 1; j <= m; j++) {
+      const bj = b.charCodeAt(j - 1);
+      let v = prev[j - 1] + (ai === bj ? 0 : 1);
+      const del = prev[j] + 1;
+      if (del < v) v = del;
+      const ins = cur[j - 1] + 1;
+      if (ins < v) v = ins;
+      if (i > 1 && j > 1 && ai === b.charCodeAt(j - 2) && aPrev === bj && prev2[j - 2] + 1 < v) v = prev2[j - 2] + 1;
+      cur[j] = v;
+      if (v < rowMin) rowMin = v;
     }
     if (rowMin > max) return max + 1;
+    const t = prev2;
+    prev2 = prev;
     prev = cur;
+    cur = t;
   }
-  return prev[b.length];
+  return prev[m];
 }
 export { levenshtein };
 
 const squash = (k) => k.replace(/ /g, '');
+// No typo matching for names under 5 letters: "Lyon" must not become "Lynn".
+const maxTypos = (len) => (len >= 9 ? 2 : len >= 5 ? 1 : 0);
+
+export function hasKey(key) {
+  return Boolean(index?.has(key));
+}
 
 // Candidate cities for a name. `cc` (ISO code) and `admin` (state code) narrow
-// it down when known. Tries, in order: exact name, same name without spaces,
-// a cut-off name ("jaboatao dos" -> "jaboatao dos guararapes") and, inside a
-// known country, small OCR typos ("santandeyr" -> "santander").
-export function lookupCity(key, { cc = null, admin = null } = {}) {
+// it down when known. Tries, in order: exact name; with `exact: false` also the
+// same name without spaces ("capetown", "limass ol"), a cut-off name ("jaboatao
+// dos", "cluj", "andorrala") and small typos ("santandeyr", "fortlaurdale").
+// Without a country only bigger cities are considered for the inexact steps.
+// The same few names come up again and again while reading places, so results
+// are remembered (callers get a fresh array each time).
+const lookupCache = new Map();
+export function lookupCity(key, { cc = null, admin = null, exact = false } = {}) {
   if (!index || !key) return [];
+  const ck = `${exact ? 1 : 0}${cc ?? ''}\t${admin ?? ''}\t${key}`;
+  let hit = lookupCache.get(ck);
+  if (!hit) {
+    if (lookupCache.size > 50_000) lookupCache.clear();
+    hit = lookupUncached(key, cc, admin, exact);
+    lookupCache.set(ck, hit);
+  }
+  return hit.slice();
+}
+
+function lookupUncached(key, cc, admin, exact) {
   const filter = (list) => {
     let out = cc ? list.filter((r) => r.cc === cc) : list;
     if (admin) {
@@ -106,18 +199,28 @@ export function lookupCity(key, { cc = null, admin = null } = {}) {
     return out;
   };
   let hits = filter(slots(key).map(rec));
-  if (hits.length) return hits;
+  if (hits.length || exact) return hits;
 
-  // Without a country, only look among big cities ("Mineapolis", "San Deigo").
-  const keys = cc ? byCountry.get(cc) ?? [] : bigKeys;
   const sq = squash(key);
-  const found = [];
-  for (const k of keys) {
-    if (squash(k) === sq || (key.length >= 6 && k.startsWith(key + ' '))) found.push(k);
-  }
-  if (!found.length && key.length >= 5) {
-    const max = key.length >= 9 ? 2 : 1;
-    for (const k of keys) if (k[0] === key[0] && levenshtein(k, key, max) <= max) found.push(k);
+  const prefixList = cc ? listFor(cc) : mediumList();
+  const minPrefix = cc ? 4 : 7;
+  let found = [];
+  // Same name without spaces, or (long enough) a cut-off name.
+  for (const i of withPrefix(prefixList.sq, prefixList.bySq, sq, sq.length < 7)) found.push(prefixList.keys[i]);
+  if (sq.length >= minPrefix) for (const i of withPrefix(prefixList.keys, prefixList.byKey, key + ' ')) found.push(prefixList.keys[i]);
+  if (!found.length) {
+    const max = maxTypos(sq.length);
+    if (max) {
+      const typoList = cc ? listFor(cc) : bigList();
+      let best = max + 1;
+      for (let len = sq.length - max; len <= sq.length + max; len++) {
+        for (const i of typoList.byLen.get(len) ?? []) {
+          const d = levenshtein(typoList.sq[i], sq, max);
+          if (d < best) { best = d; found = [typoList.keys[i]]; } else if (d === best && d <= max) found.push(typoList.keys[i]);
+        }
+      }
+      if (best > max) found = [];
+    }
   }
   hits = filter([...new Set(found.flatMap(slots))].map(rec));
   return hits.sort((a, b) => b.pop - a.pop);

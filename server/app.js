@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { compareProfiles, findCandidates, MIN_BITS } from './twins.js';
 import { locate } from './geo.js';
 import { computeDiagnostics } from './diagnostics.js';
+import { Worker } from 'node:worker_threads';
+import { checkProfile } from './inputcheck.js';
 import { STAR_SIGNS, LISTEN_TIMES } from '../public/js/parse.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -202,15 +204,39 @@ export function createApp(db, env = process.env) {
   });
 
   // Admin-only matching health report (aggregates only). Disabled unless ADMIN_TOKEN is set.
+  // Comparing everyone with everyone takes a while, so it runs in a worker thread
+  // and the endpoint answers straight away with the latest finished report.
   let diagCache = { at: 0, data: null };
+  let diagRunning = false;
+  const refreshDiagnostics = () => {
+    if (diagRunning) return;
+    if (db.raw.memory) { // tests: no file for a worker to open
+      diagCache = { at: Date.now(), data: computeDiagnostics(db) };
+      return;
+    }
+    diagRunning = true;
+    const started = Date.now();
+    const worker = new Worker(new URL('./diagnostics-worker.js', import.meta.url), { workerData: { file: db.raw.name } });
+    worker.once('message', ({ data }) => { diagCache = { at: Date.now(), data, tookMs: Date.now() - started }; });
+    worker.once('error', (err) => console.error('Diagnostics failed:', err));
+    worker.once('exit', () => { diagRunning = false; });
+  };
   app.get('/api/admin/diagnostics', readLimiter, (req, res) => {
     const expected = env.ADMIN_TOKEN;
     const given = (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
     const ok = expected && given && given.length === expected.length
       && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(expected));
     if (!ok) throw new HttpError(404, 'Not found.');
-    if (Date.now() - diagCache.at > 5 * 60_000) diagCache = { at: Date.now(), data: computeDiagnostics(db) };
-    res.json({ generatedAt: new Date(diagCache.at).toISOString(), ...diagCache.data });
+    if (Date.now() - diagCache.at > 5 * 60_000) refreshDiagnostics();
+    if (!diagCache.data) {
+      return res.status(202).json({ status: 'computing', message: 'Comparing every pair of profiles; try again in a minute or two.' });
+    }
+    res.json({
+      generatedAt: new Date(diagCache.at).toISOString(),
+      computeMs: diagCache.tookMs,
+      refreshing: diagRunning,
+      ...diagCache.data,
+    });
   });
 
   app.post('/api/profiles', writeLimiter, (req, res) => {
@@ -240,15 +266,33 @@ export function createApp(db, env = process.env) {
 
   // Candidates for "who is my twin". Names and contact details stay hidden
   // until both people have said "that's my twin".
+  // Comparing against everyone is the costliest thing the server does, and people
+  // reload their results a lot. Reuse a person's list for a minute unless their
+  // own clues or twin requests changed; new signups show up at the next refresh.
+  const matchCache = new Map();
+  const MATCH_TTL = 60_000;
+  const cachedCandidates = (me, always) => {
+    const key = `${JSON.stringify([me.self, me.twin])}|${[...always].sort().join(',')}`;
+    const now = Date.now();
+    const hit = matchCache.get(me.id);
+    if (hit && hit.key === key && now - hit.at < MATCH_TTL) return hit;
+    if (matchCache.size > 5000) for (const [id, v] of matchCache) if (now - v.at >= MATCH_TTL) matchCache.delete(id);
+    const everyone = db.allProfiles();
+    const entry = { key, at: now, poolSize: everyone.length, candidates: findCandidates(me, everyone, { limit: 5, always }) };
+    matchCache.set(me.id, entry);
+    return entry;
+  };
+
   app.get('/api/profiles/:id/matches', readLimiter, (req, res) => {
     const me = requireOwner(req);
     const asked = db.requestsFrom(me.id);
     const askedMe = db.requestsTo(me.id);
-    const everyone = db.allProfiles();
-    const candidates = findCandidates(me, everyone, { limit: 5, always: new Set([...asked, ...askedMe]) });
+    const { poolSize, candidates } = cachedCandidates(me, new Set([...asked, ...askedMe]));
 
     res.json({
-      poolSize: everyone.length,
+      poolSize,
+      // Things in my own input that may stop my twin from matching (only I see these).
+      warnings: checkProfile(me),
       candidates: candidates.map((c) => {
         const iAsked = asked.has(c.profile.id);
         const theyAsked = askedMe.has(c.profile.id);
