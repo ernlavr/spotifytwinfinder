@@ -1,14 +1,15 @@
 import express from 'express';
 import crypto from 'node:crypto';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { findMatches } from './matching.js';
-import { registerSpotifyRoutes, spotifyConfig, takeImport } from './spotify.js';
+import { compareProfiles, findCandidates, MIN_BITS } from './twins.js';
+import { STAR_SIGNS, LISTEN_TIMES } from '../public/js/parse.js';
 
-const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
-
-const LIMITS = { artists: 10, tracks: 10, genres: 5, text: 80, name: 40, contact: 80 };
-const GROUP_CODE = /^[A-Z0-9]{6}$/;
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PUBLIC_DIR = path.join(ROOT, 'public');
+const require = createRequire(import.meta.url);
+const pkgDir = (name) => path.dirname(require.resolve(`${name}/package.json`));
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -20,78 +21,85 @@ class HttpError extends Error {
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const newId = () => crypto.randomBytes(9).toString('base64url');
 const newToken = () => crypto.randomBytes(32).toString('base64url');
-const newGroupCode = () => {
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I
-  return Array.from(crypto.randomBytes(6), (b) => alphabet[b % alphabet.length]).join('');
-};
 
-function cleanText(value, max) {
-  return String(value ?? '')
+const text = (value, max = 80) =>
+  String(value ?? '')
     .replace(/[\u0000-\u001f\u007f]/g, '')
     .trim()
     .slice(0, max);
+
+const oneOf = (value, options) => options.find((o) => o.toLowerCase() === text(value).toLowerCase());
+
+function intIn(value, min, max, message) {
+  if (value === undefined || value === null || value === '') return undefined;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < min || n > max) throw new HttpError(400, message);
+  return n;
 }
 
-function cleanList(value, max, mapFn) {
-  if (!Array.isArray(value)) return [];
-  return value.map(mapFn).filter(Boolean).slice(0, max);
+function joinedMonth(value) {
+  const v = text(value, 7);
+  if (!v) return undefined;
+  if (!/^(19|20)\d\d-(0[1-9]|1[0-2])$/.test(v)) throw new HttpError(400, 'Joined Spotify must look like 2023-07.');
+  return v;
 }
 
-// Validates and cleans a profile payload from the client.
-export function parseProfileInput(body, db) {
-  const displayName = cleanText(body.displayName, LIMITS.name);
-  if (!displayName) throw new HttpError(400, 'Please enter a display name.');
-
-  const artists = cleanList(body.artists, LIMITS.artists, (a) => cleanText(a, LIMITS.text));
-  const tracks = cleanList(body.tracks, LIMITS.tracks, (t) => {
-    const title = cleanText(t?.title, LIMITS.text);
-    return title ? { title, artist: cleanText(t?.artist, LIMITS.text) } : null;
-  });
-  const genres = cleanList(body.genres, LIMITS.genres, (g) => cleanText(g, LIMITS.text));
-  if (artists.length + tracks.length < 3) {
-    throw new HttpError(400, 'Add at least 3 top artists or songs so we have something to match on.');
-  }
-
-  let minutes = null;
-  if (body.minutes !== undefined && body.minutes !== null && body.minutes !== '') {
-    minutes = Math.round(Number(body.minutes));
-    if (!Number.isFinite(minutes) || minutes < 1 || minutes > 525600) {
-      throw new HttpError(400, 'Minutes listened must be between 1 and 525,600.');
-    }
-  }
-
-  let pool = '';
-  if (body.groupCode) {
-    pool = String(body.groupCode).toUpperCase().trim();
-    if (!GROUP_CODE.test(pool) || !db.getGroup(pool)) throw new HttpError(404, 'That group code does not exist.');
-  }
-
-  return {
-    displayName,
-    contact: cleanText(body.contact, LIMITS.contact),
-    pool,
-    artists,
-    tracks,
-    genres,
-    minutes,
-    source: body.source === 'spotify' ? 'spotify' : 'manual',
+// Shared by self and twin: the "person" facts.
+function parsePerson(src = {}) {
+  const out = {
+    place: text(src.place) || undefined,
+    age: intIn(src.age, 13, 110, 'Age must be between 13 and 110.'),
+    starSign: oneOf(src.starSign, STAR_SIGNS),
+    joined: joinedMonth(src.joined),
+    listens: oneOf(src.listens, LISTEN_TIMES),
   };
+  return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined));
 }
 
-// What everyone may see about a profile. Never includes the token hash.
-const publicProfile = (p) => ({
+export function parseProfileInput(body = {}) {
+  const displayName = text(body.displayName, 40);
+  if (!displayName) throw new HttpError(400, 'Please enter a name your twin will see.');
+
+  const self = parsePerson(body.self);
+  if (!self.place || !self.age || !self.starSign) {
+    throw new HttpError(400, 'Tell us your nearest city, age and star sign so your twin can find you.');
+  }
+
+  const t = body.twin ?? {};
+  const twin = parsePerson(t);
+  const artists = (Array.isArray(t.artists) ? t.artists : []).map((a) => text(a)).filter(Boolean).slice(0, 2);
+  if (artists.length) twin.artists = artists;
+  if (text(t.genre)) twin.genre = text(t.genre);
+  const pct = t.topPercent === '' || t.topPercent == null ? undefined : Number(t.topPercent);
+  if (pct !== undefined) {
+    if (!Number.isFinite(pct) || pct <= 0 || pct > 100) throw new HttpError(400, 'Top % must be between 0 and 100.');
+    twin.topPercent = pct;
+  }
+  if (t.song && text(t.song.title)) {
+    twin.song = {
+      title: text(t.song.title),
+      artist: text(t.song.artist),
+      plays: intIn(t.song.plays, 0, 1e6, 'Play count looks wrong.'),
+    };
+  }
+
+  const clueCount = ['place', 'age', 'starSign', 'joined', 'listens', 'artists', 'genre', 'topPercent']
+    .filter((k) => twin[k] !== undefined).length;
+  if (clueCount < 3) {
+    throw new HttpError(400, 'Add at least 3 clues about your twin (upload the screenshots or type them in).');
+  }
+
+  return { displayName, contact: text(body.contact, 100), self, twin };
+}
+
+const ownProfile = (p) => ({
   id: p.id,
   displayName: p.displayName,
   contact: p.contact,
-  artists: p.artists,
-  tracks: p.tracks,
-  genres: p.genres,
-  minutes: p.minutes,
+  self: p.self,
+  twin: p.twin,
 });
 
-const ownProfile = (p) => ({ ...publicProfile(p), groupCode: p.pool || null, source: p.source });
-
-// Very small fixed-window rate limiter, per IP. Fine for a single instance.
 function rateLimit({ windowMs, max }) {
   const hits = new Map();
   setInterval(() => hits.clear(), windowMs).unref();
@@ -110,15 +118,31 @@ export function createApp(db, env = process.env) {
 
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; img-src 'self' data:; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; frame-ancestors 'none'",
+      [
+        "default-src 'self'",
+        "img-src 'self' data: blob:",
+        "style-src 'self' https://fonts.googleapis.com",
+        'font-src https://fonts.gstatic.com',
+        // OCR runs locally in a web worker using WebAssembly.
+        "script-src 'self' 'wasm-unsafe-eval'",
+        "worker-src 'self' blob:",
+        "connect-src 'self' blob: data:",
+        "frame-ancestors 'none'",
+      ].join('; '),
     );
     next();
   });
   app.use(express.json({ limit: '20kb' }));
+
+  // OCR engine + English model, served from our own origin (no CDN, screenshots stay on the device).
+  const vendorOpts = { maxAge: '30d', immutable: true };
+  app.use('/vendor/tesseract', express.static(path.join(pkgDir('tesseract.js'), 'dist'), vendorOpts));
+  app.use('/vendor/tesseract-core', express.static(pkgDir('tesseract.js-core'), vendorOpts));
+  app.use('/vendor/tessdata', express.static(path.join(pkgDir('@tesseract.js-data/eng'), '4.0.0_best_int'), vendorOpts));
 
   const writeLimiter = rateLimit({ windowMs: 60_000, max: 20 });
   const readLimiter = rateLimit({ windowMs: 60_000, max: 120 });
@@ -133,41 +157,11 @@ export function createApp(db, env = process.env) {
     return profile;
   };
 
-  const spotify = spotifyConfig(env);
-  if (spotify) registerSpotifyRoutes(app, spotify);
-
   app.get('/api/health', (req, res) => res.json({ ok: true }));
-
-  app.get('/api/config', (req, res) => {
-    res.json({ spotifyEnabled: Boolean(spotify), totalProfiles: db.countAll() });
-  });
-
-  app.get('/api/import/:id', readLimiter, (req, res) => {
-    const data = takeImport(req.params.id);
-    if (!data) throw new HttpError(404, 'Import expired. Please connect Spotify again.');
-    res.json(data);
-  });
-
-  app.post('/api/groups', writeLimiter, (req, res) => {
-    const name = cleanText(req.body?.name, LIMITS.name) || 'Our group';
-    let code;
-    for (let i = 0; i < 5; i++) {
-      code = newGroupCode();
-      if (!db.getGroup(code)) break;
-    }
-    db.insertGroup(code, name);
-    res.status(201).json({ code, name, memberCount: 0 });
-  });
-
-  app.get('/api/groups/:code', readLimiter, (req, res) => {
-    const code = req.params.code.toUpperCase();
-    const group = GROUP_CODE.test(code) && db.getGroup(code);
-    if (!group) throw new HttpError(404, 'That group code does not exist.');
-    res.json({ code: group.code, name: group.name, memberCount: db.countPool(group.code) });
-  });
+  app.get('/api/config', (req, res) => res.json({ totalProfiles: db.countProfiles() }));
 
   app.post('/api/profiles', writeLimiter, (req, res) => {
-    const input = parseProfileInput(req.body ?? {}, db);
+    const input = parseProfileInput(req.body);
     const editToken = newToken();
     const profile = { ...input, id: newId(), editTokenHash: sha256(editToken) };
     db.insertProfile(profile);
@@ -180,8 +174,7 @@ export function createApp(db, env = process.env) {
 
   app.put('/api/profiles/:id', writeLimiter, (req, res) => {
     const existing = requireOwner(req);
-    const input = parseProfileInput(req.body ?? {}, db);
-    const profile = { ...existing, ...input };
+    const profile = { ...existing, ...parseProfileInput(req.body) };
     db.updateProfile(profile);
     res.json({ profile: ownProfile(profile) });
   });
@@ -192,23 +185,54 @@ export function createApp(db, env = process.env) {
     res.status(204).end();
   });
 
-  // Only someone with a profile can see matches, and only within their pool.
+  // Candidates for "who is my twin". Names and contact details stay hidden
+  // until both people have said "that's my twin".
   app.get('/api/profiles/:id/matches', readLimiter, (req, res) => {
     const me = requireOwner(req);
-    const pool = db.profilesInPool(me.pool);
-    const group = me.pool ? db.getGroup(me.pool) : null;
-    const matches = findMatches(me, pool, 10).map((m) => ({
-      score: m.score,
-      label: m.label,
-      breakdown: m.breakdown,
-      shared: m.shared,
-      profile: publicProfile(m.profile),
-    }));
+    const asked = db.requestsFrom(me.id);
+    const askedMe = db.requestsTo(me.id);
+    const everyone = db.allProfiles();
+    const candidates = findCandidates(me, everyone, { limit: 5, always: new Set([...asked, ...askedMe]) });
+
     res.json({
-      pool: group ? { code: group.code, name: group.name } : null,
-      poolSize: pool.length,
-      matches,
+      poolSize: everyone.length,
+      candidates: candidates.map((c) => {
+        const iAsked = asked.has(c.profile.id);
+        const theyAsked = askedMe.has(c.profile.id);
+        const confirmed = iAsked && theyAsked;
+        return {
+          id: c.profile.id,
+          confidence: Math.round(c.confidence * 100),
+          label: c.label,
+          checks: c.checks,
+          iAsked,
+          theyAsked,
+          confirmed,
+          // Once they've reached out, show the song they saw "from your library"
+          // so you can check it really is yours.
+          songClue: theyAsked ? c.profile.twin.song ?? null : null,
+          twin: confirmed ? { displayName: c.profile.displayName, contact: c.profile.contact } : null,
+        };
+      }),
     });
+  });
+
+  app.post('/api/profiles/:id/requests', writeLimiter, (req, res) => {
+    const me = requireOwner(req);
+    const other = db.getProfile(String(req.body?.to ?? ''));
+    if (!other || other.id === me.id) throw new HttpError(404, 'Candidate not found.');
+    const alreadyAskedMe = db.requestsTo(me.id).has(other.id);
+    if (!alreadyAskedMe && compareProfiles(me, other).bits < MIN_BITS) {
+      throw new HttpError(400, 'That profile does not match your clues.');
+    }
+    db.addRequest(me.id, other.id);
+    res.status(201).json({ confirmed: db.requestsFrom(other.id).has(me.id) });
+  });
+
+  app.delete('/api/profiles/:id/requests/:to', writeLimiter, (req, res) => {
+    const me = requireOwner(req);
+    db.removeRequest(me.id, req.params.to);
+    res.status(204).end();
   });
 
   app.use('/api', (req, res, next) => next(new HttpError(404, 'Not found.')));

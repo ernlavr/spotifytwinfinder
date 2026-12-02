@@ -4,97 +4,127 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Audio Twin Finder</title>
-  <meta name="description" content="Enter your Spotify Wrapped 2026 and find the person whose year in music sounds most like yours.">
+  <meta name="description" content="Spotify Wrapped 2026 gave you an audio twin. Upload the screenshots and find out who they really are.">
   <meta name="theme-color" content="#0d0b14">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='38' cy='50' r='30' fill='%23ff4fa3'/><circle cx='62' cy='50' r='30' fill='%23c6ff3d' fill-opacity='.85'/></svg>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css">
-  <script src="/app.js" defer></script>
+  <script type="module" src="/js/app.js"></script>
 </head>
 <body>
   <div class="blobs" aria-hidden="true"><span></span><span></span><span></span></div>
 
   <header class="topbar">
     <a href="/" class="brand"><span class="brand-mark" aria-hidden="true"></span>Audio Twin Finder</a>
-    <span class="pill" id="pool-pill" hidden></span>
   </header>
 
   <main id="app">
     <!-- Landing -->
     <section id="view-landing" class="view" hidden>
-      <p class="eyebrow">Wrapped 2026 edition</p>
-      <h1>Somewhere out there, someone had <em>your exact year</em> in music.</h1>
-      <p class="lead">Type in your Spotify Wrapped: top artists, top songs, top genre and minutes. We'll find the person whose year sounds most like yours.</p>
-      <div class="group-banner" id="group-banner" hidden></div>
+      <p class="eyebrow">Wrapped 2026</p>
+      <h1>Spotify gave you an audio twin. <em>Let's find out who they are.</em></h1>
+      <p class="lead">Wrapped tells you where your twin is, their age, star sign and a song they love, but not who they are. If they're here too, we can find them.</p>
+      <ol class="steps">
+        <li><strong>Screenshot</strong> the 3 audio twin screens in your Wrapped.</li>
+        <li><strong>Upload</strong> them. We read them on your phone; the images are never uploaded.</li>
+        <li><strong>Add a few facts about you</strong> so your twin can find you back.</li>
+      </ol>
+      <div class="notice" id="landing-notice" hidden></div>
       <div class="actions">
-        <button class="btn btn-primary" data-go="form">Enter my Wrapped</button>
-        <a class="btn btn-ghost" id="spotify-login" href="/auth/spotify/login" hidden>Import from Spotify</a>
+        <button class="btn btn-primary" data-go="form">Find my twin</button>
       </div>
-      <p class="fine" id="spotify-note" hidden>Spotify import gives your top artists and tracks for roughly the past year. While this app is in Spotify's Development Mode only allowlisted accounts can use it. Entering your Wrapped by hand always works.</p>
       <p class="stat" id="stat-line"></p>
     </section>
 
     <!-- Form -->
     <section id="view-form" class="view" hidden>
-      <h2 id="form-title">Your Wrapped 2026</h2>
-      <p class="lead small">Copy it from your Wrapped summary card. Top 5 is plenty; you can add up to 10.</p>
-      <div class="notice" id="import-notice" hidden></div>
-
       <form id="profile-form" novalidate>
-        <fieldset>
-          <legend>About you</legend>
-          <label>Display name
-            <input name="displayName" maxlength="40" required autocomplete="nickname" placeholder="e.g. Maja">
-          </label>
-          <label>How can your twin reach you? <span class="opt">optional, shown to your matches</span>
-            <input name="contact" maxlength="80" placeholder="e.g. @maja on Instagram">
-          </label>
-        </fieldset>
+        <h2 id="form-title">1. Your twin's clues</h2>
 
-        <fieldset>
-          <legend>Top artists</legend>
-          <ol class="list-inputs" id="artists-list"></ol>
-          <button type="button" class="btn btn-small" data-add="artists">+ Add artist</button>
-        </fieldset>
+        <label class="dropzone" id="dropzone">
+          <input type="file" id="screens" accept="image/*" multiple>
+          <span class="dz-icon" aria-hidden="true">⇪</span>
+          <span class="dz-title">Upload your audio twin screenshots</span>
+          <span class="dz-sub">"Your audio twin is close to…", "How you're connected" and "From your twin's library". Read on your device, never uploaded.</span>
+        </label>
+        <p class="ocr-status" id="ocr-status" role="status" hidden></p>
+        <div class="found" id="found" hidden></div>
 
-        <fieldset>
-          <legend>Top songs</legend>
-          <ol class="list-inputs" id="tracks-list"></ol>
-          <button type="button" class="btn btn-small" data-add="tracks">+ Add song</button>
-        </fieldset>
+        <details class="clues" id="clue-fields">
+          <summary>Check or type the clues</summary>
 
-        <fieldset class="row">
-          <label>Top genre(s) <span class="opt">comma separated</span>
-            <input name="genres" maxlength="200" placeholder="e.g. Pop, Indie Rock">
-          </label>
-          <label>Minutes listened <span class="opt">optional</span>
-            <input name="minutes" type="number" min="1" max="525600" inputmode="numeric" placeholder="e.g. 48213">
-          </label>
-        </fieldset>
-
-        <fieldset>
-          <legend>Who do you want to match with?</legend>
-          <div class="segmented" role="radiogroup">
-            <label><input type="radio" name="poolType" value="public" checked> Everyone</label>
-            <label><input type="radio" name="poolType" value="group"> A private group</label>
-          </div>
-          <div id="group-fields" hidden>
+          <fieldset>
+            <legend>Your audio twin is close to…</legend>
+            <label>Location <span class="opt">City, Country</span>
+              <input data-path="twin.place" maxlength="80" placeholder="e.g. Aachen, Germany">
+            </label>
             <div class="row">
-              <label>Group code
-                <input name="groupCode" maxlength="6" autocapitalize="characters" placeholder="e.g. K7Q2MX">
-              </label>
-              <div class="or">or</div>
-              <label>New group name
+              <label>Age <input data-path="twin.age" type="number" min="13" max="110" inputmode="numeric"></label>
+              <label>Star sign <select data-path="twin.starSign" data-options="signs"></select></label>
+            </div>
+            <div class="row">
+              <label>Usually listens <select data-path="twin.listens" data-options="listens"></select></label>
+              <label>Joined Spotify
                 <span class="inline">
-                  <input name="newGroupName" maxlength="40" placeholder="e.g. Office crew">
-                  <button type="button" class="btn btn-small" id="create-group">Create</button>
+                  <select data-path="twin.joined.month" data-options="months" aria-label="Month"></select>
+                  <input data-path="twin.joined.year" type="number" min="2006" max="2026" inputmode="numeric" placeholder="Year" aria-label="Year">
                 </span>
               </label>
             </div>
-            <p class="fine">Only people with the code can match with you. Share the link afterwards.</p>
+          </fieldset>
+
+          <fieldset>
+            <legend>How you're connected</legend>
+            <div class="row">
+              <label>You two hop from… <input data-path="twin.artists.0" maxlength="80" placeholder="Artist"></label>
+              <label>…to <input data-path="twin.artists.1" maxlength="80" placeholder="Artist"></label>
+            </div>
+            <div class="row">
+              <label>Shared top genre <input data-path="twin.genre" maxlength="80" placeholder="e.g. Neo-Psychedelic"></label>
+              <label>Top % of listeners <input data-path="twin.topPercent" type="number" min="0.01" max="100" step="any" inputmode="decimal" placeholder="e.g. 2"></label>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>From your twin's library</legend>
+            <div class="row">
+              <label>Song <input data-path="twin.song.title" maxlength="80"></label>
+              <label>Artist <input data-path="twin.song.artist" maxlength="80"></label>
+            </div>
+            <label class="narrow">Times they played it <input data-path="twin.song.plays" type="number" min="0" inputmode="numeric"></label>
+          </fieldset>
+        </details>
+
+        <h2>2. About you</h2>
+        <p class="lead small">Your twin got the same kind of card about you. These let them recognize you.</p>
+        <fieldset>
+          <label>Your nearest city <span class="opt">as Spotify would say it: City, Country</span>
+            <input data-path="self.place" maxlength="80" required placeholder="e.g. Copenhagen, Denmark" autocomplete="off">
+          </label>
+          <div class="row">
+            <label>Your age <input data-path="self.age" type="number" min="13" max="110" required inputmode="numeric"></label>
+            <label>Your star sign <select data-path="self.starSign" data-options="signs" required></select></label>
           </div>
+          <div class="row">
+            <label>When do you usually listen? <span class="opt">optional</span> <select data-path="self.listens" data-options="listens"></select></label>
+            <label>When did you join Spotify? <span class="opt">optional</span>
+              <span class="inline">
+                <select data-path="self.joined.month" data-options="months" aria-label="Month"></select>
+                <input data-path="self.joined.year" type="number" min="2006" max="2026" inputmode="numeric" placeholder="Year" aria-label="Year">
+              </span>
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <label>Your name <span class="opt">only shown once you both confirm</span>
+            <input data-path="displayName" maxlength="40" required autocomplete="nickname" placeholder="e.g. Maja">
+          </label>
+          <label>How can your twin reach you? <span class="opt">only shown once you both confirm</span>
+            <input data-path="contact" maxlength="100" placeholder="e.g. @maja on Instagram">
+          </label>
         </fieldset>
 
         <p class="error" id="form-error" role="alert" hidden></p>
@@ -102,23 +132,32 @@
           <button type="submit" class="btn btn-primary" id="submit-btn">Find my twin</button>
           <button type="button" class="btn btn-ghost" id="cancel-edit" hidden>Cancel</button>
         </div>
-        <p class="fine">We only store what you type here. You can delete your profile at any time.</p>
+        <p class="fine">We store only what's in this form, never your screenshots. Delete it any time; inactive profiles are deleted automatically.</p>
       </form>
     </section>
 
     <!-- Results -->
     <section id="view-results" class="view" hidden>
       <div id="results"></div>
-      <div class="share" id="share-box" hidden>
-        <p>Invite friends to your group:</p>
+
+      <div class="share">
+        <p>Your twin has to be here too. Share it:</p>
         <div class="inline">
           <input id="share-link" readonly>
-          <button class="btn btn-small" id="copy-link">Copy</button>
+          <button class="btn btn-small" data-copy="share-link">Copy</button>
         </div>
       </div>
+      <div class="share">
+        <p>Your private link <span class="opt">open it on another device to check back. Keep it secret.</span></p>
+        <div class="inline">
+          <input id="private-link" readonly>
+          <button class="btn btn-small" data-copy="private-link">Copy</button>
+        </div>
+      </div>
+
       <div class="actions">
-        <button class="btn btn-ghost" id="refresh">Refresh matches</button>
-        <button class="btn btn-ghost" id="edit-profile">Edit my Wrapped</button>
+        <button class="btn btn-ghost" id="refresh">Refresh</button>
+        <button class="btn btn-ghost" id="edit-profile">Edit my answers</button>
         <button class="btn btn-danger" id="delete-profile">Delete my profile</button>
       </div>
     </section>
@@ -127,19 +166,5 @@
   <footer class="footer">
     Not affiliated with or endorsed by Spotify. "Spotify" and "Wrapped" are trademarks of Spotify AB.
   </footer>
-
-  <template id="match-template">
-    <article class="match">
-      <div class="match-head">
-        <div>
-          <h3 class="match-name"></h3>
-          <p class="match-contact"></p>
-        </div>
-        <div class="score"><span class="score-num"></span><span class="score-label"></span></div>
-      </div>
-      <div class="bars"></div>
-      <div class="shared"></div>
-    </article>
-  </template>
 </body>
 </html>

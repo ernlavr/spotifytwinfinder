@@ -1,0 +1,145 @@
+// Twin matching.
+//
+// Every profile has two halves:
+//   self – facts about the person (where they are, age, star sign, ...)
+//   twin – the clues Spotify Wrapped showed them about their audio twin
+//
+// If A and B are each other's Spotify twin, then
+//   A.twin should describe B.self   (forward)
+//   B.twin should describe A.self   (reverse)
+//   A.twin and B.twin share the same "How you're connected" story (shared)
+//
+// Each agreeing field adds evidence (in bits: roughly log2 of how rare the
+// coincidence is), each contradicting field removes some. The total is turned
+// into a confidence that this candidate is *the* twin among everyone in the
+// database.
+
+import { normalizeName } from './normalize.js';
+
+export function splitPlace(place) {
+  const s = String(place ?? '');
+  const i = s.lastIndexOf(',');
+  const city = normalizeName(i === -1 ? s : s.slice(0, i));
+  const country = i === -1 ? '' : normalizeName(s.slice(i + 1));
+  return { city, country };
+}
+
+const has = (v) => v !== undefined && v !== null && v !== '';
+
+// --- per-field comparisons. Each returns { status, bits } or null if not comparable.
+
+function comparePlace(clue, actual) {
+  if (!has(clue) || !has(actual)) return null;
+  const a = splitPlace(clue);
+  const b = splitPlace(actual);
+  if (a.city && a.city === b.city) return { status: 'match', bits: 10 };
+  if (a.country && b.country) {
+    return a.country === b.country ? { status: 'close', bits: 2 } : { status: 'mismatch', bits: -10 };
+  }
+  return { status: 'unknown', bits: 0 };
+}
+
+function compareAge(clue, actual) {
+  if (!has(clue) || !has(actual)) return null;
+  const d = Math.abs(clue - actual);
+  if (d === 0) return { status: 'match', bits: 5 };
+  if (d === 1) return { status: 'close', bits: 2 }; // birthday since Wrapped was made
+  return { status: 'mismatch', bits: -8 };
+}
+
+function compareExact(bitsMatch, bitsMismatch) {
+  return (clue, actual) => {
+    if (!has(clue) || !has(actual)) return null;
+    return normalizeName(clue) === normalizeName(actual)
+      ? { status: 'match', bits: bitsMatch }
+      : { status: 'mismatch', bits: bitsMismatch };
+  };
+}
+
+function compareJoined(clue, actual) {
+  if (!has(clue) || !has(actual)) return null;
+  if (clue === actual) return { status: 'match', bits: 7 };
+  if (clue.slice(0, 4) === actual.slice(0, 4)) return { status: 'close', bits: 1.5 };
+  return { status: 'mismatch', bits: -6 };
+}
+
+function compareArtists(a, b) {
+  if (!a?.length || !b?.length) return null;
+  const sa = new Set(a.map(normalizeName));
+  const overlap = new Set(b.map(normalizeName).filter((x) => sa.has(x))).size;
+  if (overlap >= 2) return { status: 'match', bits: 14 };
+  if (overlap === 1) return { status: 'close', bits: 5 };
+  return { status: 'mismatch', bits: -8 };
+}
+
+function comparePercent(a, b) {
+  if (!has(a) || !has(b)) return null;
+  return Number(a) === Number(b) ? { status: 'match', bits: 2 } : { status: 'mismatch', bits: -2 };
+}
+
+const PERSON_FIELDS = [
+  ['place', 'Location', comparePlace],
+  ['age', 'Age', compareAge],
+  ['starSign', 'Star sign', compareExact(3.5, -8)],
+  ['joined', 'Joined Spotify', compareJoined],
+  ['listens', 'Usually listens', compareExact(2, -1)],
+];
+
+const SHARED_FIELDS = [
+  ['artists', 'Connecting artists', compareArtists],
+  ['genre', 'Shared top genre', compareExact(5, -4)],
+  ['topPercent', 'Top % of listeners', comparePercent],
+];
+
+// Compare from `me`'s point of view. Symmetric in total bits.
+export function compareProfiles(me, other) {
+  const checks = [];
+  let bits = 0;
+  const add = (side, key, label, result) => {
+    if (!result) return;
+    bits += result.bits;
+    checks.push({ side, field: key, label, status: result.status });
+  };
+
+  for (const [key, label, fn] of PERSON_FIELDS) {
+    add('theirs', key, label, fn(me.twin?.[key], other.self?.[key])); // my clues vs them
+  }
+  for (const [key, label, fn] of PERSON_FIELDS) {
+    add('mine', key, label, fn(other.twin?.[key], me.self?.[key])); // their clues vs me
+  }
+  for (const [key, label, fn] of SHARED_FIELDS) {
+    add('shared', key, label, fn(me.twin?.[key], other.twin?.[key]));
+  }
+  return { bits, checks };
+}
+
+// Probability that `other` is the twin, assuming one of the N people in the
+// database is, and a random non-twin matches each field by chance.
+export function confidence(bits, poolSize) {
+  const others = Math.max(1, poolSize - 1);
+  const p = 1 / (1 + others * 2 ** -bits);
+  return Math.min(0.99, p);
+}
+
+export function labelFor(conf) {
+  if (conf >= 0.95) return 'Almost certainly your twin';
+  if (conf >= 0.75) return 'Very likely your twin';
+  if (conf >= 0.4) return 'Possibly your twin';
+  return 'Long shot';
+}
+
+export const MIN_BITS = 6;
+
+export function findCandidates(me, everyone, { limit = 5, always = new Set() } = {}) {
+  const N = everyone.length;
+  return everyone
+    .filter((o) => o.id !== me.id)
+    .map((o) => {
+      const { bits, checks } = compareProfiles(me, o);
+      const conf = confidence(bits, N);
+      return { profile: o, bits, confidence: conf, label: labelFor(conf), checks };
+    })
+    .filter((c) => c.bits >= MIN_BITS || always.has(c.profile.id))
+    .sort((a, b) => b.bits - a.bits)
+    .slice(0, Math.max(limit, always.size));
+}

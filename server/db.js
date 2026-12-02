@@ -11,48 +11,46 @@ export function openDatabase(file = DB_PATH) {
   db.pragma('foreign_keys = ON');
 
   db.exec(`
-    CREATE TABLE IF NOT EXISTS groups (
-      code        TEXT PRIMARY KEY,
-      name        TEXT NOT NULL,
-      created_at  TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS profiles (
+    CREATE TABLE IF NOT EXISTS twin_profiles (
       id               TEXT PRIMARY KEY,
       edit_token_hash  TEXT NOT NULL,
       display_name     TEXT NOT NULL,
       contact          TEXT NOT NULL DEFAULT '',
-      pool             TEXT NOT NULL DEFAULT '',  -- '' = public pool, otherwise a group code
-      artists          TEXT NOT NULL DEFAULT '[]',
-      tracks           TEXT NOT NULL DEFAULT '[]',
-      genres           TEXT NOT NULL DEFAULT '[]',
-      minutes          INTEGER,
-      source           TEXT NOT NULL DEFAULT 'manual',
+      self             TEXT NOT NULL,   -- JSON: facts about the person
+      twin             TEXT NOT NULL,   -- JSON: clues Wrapped showed about their twin
       created_at       TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at       TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
-    CREATE INDEX IF NOT EXISTS profiles_pool ON profiles(pool);
+    -- "I think you're my twin". Two rows in opposite directions = confirmed.
+    CREATE TABLE IF NOT EXISTS twin_requests (
+      from_id     TEXT NOT NULL REFERENCES twin_profiles(id) ON DELETE CASCADE,
+      to_id       TEXT NOT NULL REFERENCES twin_profiles(id) ON DELETE CASCADE,
+      created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (from_id, to_id)
+    );
+    CREATE INDEX IF NOT EXISTS twin_requests_to ON twin_requests(to_id);
   `);
 
   const stmt = {
-    insertProfile: db.prepare(`
-      INSERT INTO profiles (id, edit_token_hash, display_name, contact, pool, artists, tracks, genres, minutes, source)
-      VALUES (@id, @edit_token_hash, @display_name, @contact, @pool, @artists, @tracks, @genres, @minutes, @source)
+    insert: db.prepare(`
+      INSERT INTO twin_profiles (id, edit_token_hash, display_name, contact, self, twin)
+      VALUES (@id, @edit_token_hash, @display_name, @contact, @self, @twin)
     `),
-    updateProfile: db.prepare(`
-      UPDATE profiles SET display_name = @display_name, contact = @contact, pool = @pool,
-        artists = @artists, tracks = @tracks, genres = @genres, minutes = @minutes,
-        source = @source, updated_at = datetime('now')
+    update: db.prepare(`
+      UPDATE twin_profiles SET display_name = @display_name, contact = @contact,
+        self = @self, twin = @twin, updated_at = datetime('now')
       WHERE id = @id
     `),
-    getProfile: db.prepare('SELECT * FROM profiles WHERE id = ?'),
-    deleteProfile: db.prepare('DELETE FROM profiles WHERE id = ?'),
-    profilesInPool: db.prepare('SELECT * FROM profiles WHERE pool = ? ORDER BY updated_at DESC LIMIT ?'),
-    countPool: db.prepare('SELECT COUNT(*) AS n FROM profiles WHERE pool = ?'),
-    countAll: db.prepare('SELECT COUNT(*) AS n FROM profiles'),
-    insertGroup: db.prepare('INSERT INTO groups (code, name) VALUES (?, ?)'),
-    getGroup: db.prepare('SELECT * FROM groups WHERE code = ?'),
+    get: db.prepare('SELECT * FROM twin_profiles WHERE id = ?'),
+    all: db.prepare('SELECT * FROM twin_profiles'),
+    remove: db.prepare('DELETE FROM twin_profiles WHERE id = ?'),
+    count: db.prepare('SELECT COUNT(*) AS n FROM twin_profiles'),
+    purge: db.prepare("DELETE FROM twin_profiles WHERE updated_at < datetime('now', ?)"),
+    addRequest: db.prepare('INSERT OR IGNORE INTO twin_requests (from_id, to_id) VALUES (?, ?)'),
+    removeRequest: db.prepare('DELETE FROM twin_requests WHERE from_id = ? AND to_id = ?'),
+    requestsFrom: db.prepare('SELECT to_id FROM twin_requests WHERE from_id = ?'),
+    requestsTo: db.prepare('SELECT from_id FROM twin_requests WHERE to_id = ?'),
   };
 
   const toRow = (p) => ({
@@ -60,12 +58,8 @@ export function openDatabase(file = DB_PATH) {
     edit_token_hash: p.editTokenHash,
     display_name: p.displayName,
     contact: p.contact,
-    pool: p.pool,
-    artists: JSON.stringify(p.artists),
-    tracks: JSON.stringify(p.tracks),
-    genres: JSON.stringify(p.genres),
-    minutes: p.minutes,
-    source: p.source,
+    self: JSON.stringify(p.self),
+    twin: JSON.stringify(p.twin),
   });
 
   const fromRow = (r) =>
@@ -74,27 +68,25 @@ export function openDatabase(file = DB_PATH) {
       editTokenHash: r.edit_token_hash,
       displayName: r.display_name,
       contact: r.contact,
-      pool: r.pool,
-      artists: JSON.parse(r.artists),
-      tracks: JSON.parse(r.tracks),
-      genres: JSON.parse(r.genres),
-      minutes: r.minutes,
-      source: r.source,
+      self: JSON.parse(r.self),
+      twin: JSON.parse(r.twin),
       createdAt: r.created_at,
       updatedAt: r.updated_at,
     };
 
   return {
     raw: db,
-    insertProfile: (p) => stmt.insertProfile.run(toRow(p)),
-    updateProfile: (p) => stmt.updateProfile.run(toRow(p)),
-    getProfile: (id) => fromRow(stmt.getProfile.get(id)),
-    deleteProfile: (id) => stmt.deleteProfile.run(id).changes > 0,
-    // Matching is done in memory. Fine up to tens of thousands of profiles per pool.
-    profilesInPool: (pool, limit = 50000) => stmt.profilesInPool.all(pool, limit).map(fromRow),
-    countPool: (pool) => stmt.countPool.get(pool).n,
-    countAll: () => stmt.countAll.get().n,
-    insertGroup: (code, name) => stmt.insertGroup.run(code, name),
-    getGroup: (code) => stmt.getGroup.get(code),
+    insertProfile: (p) => stmt.insert.run(toRow(p)),
+    updateProfile: (p) => stmt.update.run(toRow(p)),
+    getProfile: (id) => fromRow(stmt.get.get(id)),
+    // Matching scans everyone in memory: fine up to ~100k profiles.
+    allProfiles: () => stmt.all.all().map(fromRow),
+    deleteProfile: (id) => stmt.remove.run(id).changes > 0,
+    countProfiles: () => stmt.count.get().n,
+    purgeOlderThan: (days) => stmt.purge.run(`-${Number(days)} days`).changes,
+    addRequest: (from, to) => stmt.addRequest.run(from, to),
+    removeRequest: (from, to) => stmt.removeRequest.run(from, to),
+    requestsFrom: (id) => new Set(stmt.requestsFrom.all(id).map((r) => r.to_id)),
+    requestsTo: (id) => new Set(stmt.requestsTo.all(id).map((r) => r.from_id)),
   };
 }

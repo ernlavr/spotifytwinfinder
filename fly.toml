@@ -8,7 +8,7 @@ primary_region = "arn"
   PORT = "3000"
   DATABASE_PATH = "/data/twins.db"
   TRUST_PROXY = "1"
-  # PUBLIC_BASE_URL = "https://audio-twin-finder.fly.dev"
+  PURGE_AFTER_DAYS = "180"
 
 [[mounts]]
   source = "twin_data"

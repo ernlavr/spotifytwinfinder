@@ -22,60 +22,88 @@ const call = async (path, { method = 'GET', body, token } = {}) => {
   return { status: res.status, data: res.status === 204 ? null : await res.json() };
 };
 
-const wrapped = (name, artists, extra = {}) => ({
-  displayName: name,
-  artists,
-  tracks: [{ title: 'Espresso', artist: 'Sabrina Carpenter' }],
-  genres: ['pop'],
-  minutes: 30000,
-  ...extra,
-});
+const ana = {
+  displayName: 'Ana', contact: '@ana',
+  self: { place: 'Copenhagen, Denmark', age: 29, starSign: 'Leo' },
+  twin: {
+    place: 'Aachen, Germany', age: 26, starSign: 'Scorpio', joined: '2023-07', listens: 'Afternoon',
+    artists: ['Nice Guys', 'Brenk Sinatra'], genre: 'Neo-Psychedelic', topPercent: 2,
+    song: { title: 'Make Way For The Sun', artist: 'O & The Mo', plays: 33 },
+  },
+};
+const ben = {
+  displayName: 'Ben', contact: '@ben',
+  self: { place: 'Aachen, Germany', age: 26, starSign: 'Scorpio', joined: '2023-07' },
+  twin: { place: 'Copenhagen, Denmark', age: 29, starSign: 'Leo', artists: ['Brenk Sinatra', 'Nice Guys'], genre: 'Neo-Psychedelic', topPercent: 2 },
+};
+const cy = {
+  displayName: 'Cy', contact: '@cy',
+  self: { place: 'Lisbon, Portugal', age: 40, starSign: 'Aries' },
+  twin: { place: 'Oslo, Norway', age: 22, starSign: 'Virgo' },
+};
 
-test('full flow: create, match, edit, groups, delete', async () => {
-  const a = await call('/api/profiles', { method: 'POST', body: wrapped('Ana', ['Sabrina Carpenter', 'Chappell Roan', 'Lorde']) });
+test('twins find each other and confirm mutually', async () => {
+  const a = await call('/api/profiles', { method: 'POST', body: ana });
   assert.equal(a.status, 201);
-  assert.ok(a.data.editToken);
-  assert.equal(a.data.profile.editTokenHash, undefined);
+  const b = await call('/api/profiles', { method: 'POST', body: ben });
+  const c = await call('/api/profiles', { method: 'POST', body: cy });
+  const A = { id: a.data.profile.id, token: a.data.editToken };
+  const B = { id: b.data.profile.id, token: b.data.editToken };
+  const C = { id: c.data.profile.id, token: c.data.editToken };
 
-  const b = await call('/api/profiles', { method: 'POST', body: wrapped('Bo', ['Chappell Roan', 'Sabrina Carpenter', 'Lorde']) });
-  const c = await call('/api/profiles', { method: 'POST', body: wrapped('Cy', ['Metallica', 'Slayer', 'Tool'], { tracks: [], genres: ['metal'], minutes: 900 }) });
-
-  const m = await call(`/api/profiles/${a.data.profile.id}/matches`, { token: a.data.editToken });
+  let m = await call(`/api/profiles/${A.id}/matches`, { token: A.token });
   assert.equal(m.status, 200);
-  assert.equal(m.data.matches[0].profile.displayName, 'Bo');
-  assert.ok(m.data.matches[0].score > 80);
-  assert.ok(!m.data.matches.some((x) => x.profile.displayName === 'Cy'));
+  assert.equal(m.data.candidates.length, 1);
+  const cand = m.data.candidates[0];
+  assert.equal(cand.id, B.id);
+  assert.ok(cand.confidence >= 95);
+  assert.equal(cand.twin, null, 'identity hidden before confirmation');
+  assert.equal(JSON.stringify(cand).includes('Ben'), false);
 
-  // auth required
-  assert.equal((await call(`/api/profiles/${a.data.profile.id}/matches`, { token: 'nope' })).status, 403);
-  assert.equal((await call(`/api/profiles/${a.data.profile.id}/matches`)).status, 403);
+  // Cy doesn't match and can't send a request to Ana
+  assert.equal((await call(`/api/profiles/${C.id}/matches`, { token: C.token })).data.candidates.length, 0);
+  assert.equal((await call(`/api/profiles/${C.id}/requests`, { method: 'POST', token: C.token, body: { to: A.id } })).status, 400);
 
-  // groups isolate matching
-  const g = await call('/api/groups', { method: 'POST', body: { name: 'Crew' } });
-  assert.match(g.data.code, /^[A-Z0-9]{6}$/);
-  const moved = await call(`/api/profiles/${a.data.profile.id}`, {
-    method: 'PUT', token: a.data.editToken, body: wrapped('Ana', ['Sabrina Carpenter', 'Chappell Roan', 'Lorde'], { groupCode: g.data.code }),
-  });
-  assert.equal(moved.data.profile.groupCode, g.data.code);
-  const m2 = await call(`/api/profiles/${a.data.profile.id}/matches`, { token: a.data.editToken });
-  assert.equal(m2.data.matches.length, 0);
-  assert.equal(m2.data.pool.name, 'Crew');
-  assert.equal((await call(`/api/groups/${g.data.code}`)).data.memberCount, 1);
+  // Ana says "that's my twin"
+  const r = await call(`/api/profiles/${A.id}/requests`, { method: 'POST', token: A.token, body: { to: B.id } });
+  assert.equal(r.status, 201);
+  assert.equal(r.data.confirmed, false);
 
-  // validation
-  assert.equal((await call('/api/profiles', { method: 'POST', body: { displayName: 'x', artists: ['a'] } })).status, 400);
-  assert.equal((await call('/api/profiles', { method: 'POST', body: wrapped('x', ['a', 'b', 'c'], { groupCode: 'ZZZZZZ' }) })).status, 404);
+  // Ben sees the request and the song clue to verify
+  m = await call(`/api/profiles/${B.id}/matches`, { token: B.token });
+  assert.equal(m.data.candidates[0].theyAsked, true);
+  assert.equal(m.data.candidates[0].songClue.title, 'Make Way For The Sun');
+  assert.equal(m.data.candidates[0].twin, null);
 
-  // delete
-  assert.equal((await call(`/api/profiles/${b.data.profile.id}`, { method: 'DELETE', token: b.data.editToken })).status, 204);
-  assert.equal((await call(`/api/profiles/${b.data.profile.id}`, { token: b.data.editToken })).status, 404);
-  assert.ok(c.data.profile.id);
+  // Ben confirms -> both see each other
+  const r2 = await call(`/api/profiles/${B.id}/requests`, { method: 'POST', token: B.token, body: { to: A.id } });
+  assert.equal(r2.data.confirmed, true);
+  m = await call(`/api/profiles/${A.id}/matches`, { token: A.token });
+  assert.deepEqual(m.data.candidates[0].twin, { displayName: 'Ben', contact: '@ben' });
+
+  // auth
+  assert.equal((await call(`/api/profiles/${A.id}/matches`, { token: B.token })).status, 403);
+  assert.equal((await call(`/api/profiles/${A.id}/matches`)).status, 403);
+
+  // delete cascades
+  assert.equal((await call(`/api/profiles/${B.id}`, { method: 'DELETE', token: B.token })).status, 204);
+  m = await call(`/api/profiles/${A.id}/matches`, { token: A.token });
+  assert.equal(m.data.candidates.length, 0);
 });
 
-test('serves the frontend and config', async () => {
-  const res = await fetch(base + '/');
-  assert.equal(res.status, 200);
-  assert.match(await res.text(), /Audio Twin Finder/);
-  assert.equal((await call('/api/config')).data.spotifyEnabled, false);
-  assert.equal((await call('/api/nope')).status, 404);
+test('validation', async () => {
+  const bad = async (body) => (await call('/api/profiles', { method: 'POST', body })).status;
+  assert.equal(await bad({ ...ana, displayName: '' }), 400);
+  assert.equal(await bad({ ...ana, self: { place: 'X, Y', age: 20 } }), 400);
+  assert.equal(await bad({ ...ana, twin: { place: 'Aachen, Germany' } }), 400);
+  assert.equal(await bad({ ...ana, twin: { ...ana.twin, joined: 'July 2023' } }), 400);
+  assert.equal(await bad({ ...ana, self: { ...ana.self, age: 5 } }), 400);
+});
+
+test('serves frontend, OCR assets and config', async () => {
+  assert.match(await (await fetch(base + '/')).text(), /Audio Twin Finder/);
+  for (const p of ['/js/app.js', '/js/parse.js', '/vendor/tesseract/tesseract.min.js', '/vendor/tesseract/worker.min.js', '/vendor/tesseract-core/tesseract-core-simd-lstm.wasm.js', '/vendor/tessdata/eng.traineddata.gz']) {
+    assert.equal((await fetch(base + p)).status, 200, p);
+  }
+  assert.equal(typeof (await call('/api/config')).data.totalProfiles, 'number');
 });

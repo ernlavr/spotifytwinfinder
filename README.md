@@ -1,43 +1,48 @@
 # Audio Twin Finder
 
-Find your **Spotify Wrapped 2026 audio twin**: the person whose year in music sounds most like yours.
+Spotify Wrapped 2026 gives everyone an **audio twin**, a listener with very similar taste, and shows clues about them: roughly where they live, their age, star sign, when they usually listen, when they joined Spotify, the artists that connect you, a shared top genre and a song from their library. It never says **who** they are.
 
-People enter their Wrapped card (top artists, top songs, top genres, minutes listened). The app compares them with everyone else in the same pool and shows a twin score and the artists and songs they share. They can match with everyone (public pool) or create a **private group** with a 6-character code to share with friends, a class or an office.
+This app finds them. You upload your 3 audio twin screenshots and add a few facts about yourself. When your twin does the same, the app matches you and, once you **both** confirm, shows each of you the other's name and contact.
 
 > Not affiliated with Spotify. "Spotify" and "Wrapped" are Spotify AB trademarks, used here only to describe the app.
 
-## Why manual entry is the main path
+## How it works
 
-- Spotify has **no Wrapped API**. The closest data is `GET /me/top/artists|tracks?time_range=long_term`, which covers roughly the last 12 months. That is close to Wrapped, but not identical.
-- Since February 2026, Spotify Web API apps in **Development Mode can only authorize 5 allowlisted users**, and the app owner needs Premium. Extended Quota Mode, which lifts the cap, is only granted to large, established services. So you can't build a public "log in with Spotify" app this way.
+1. **Screenshots → clues.** The browser reads the screenshots with [Tesseract](https://github.com/naptha/tesseract.js) (WebAssembly OCR). **The images never leave the phone**; only the extracted text fills the form, and the user can correct it. All three screens take about 2 s. The three screens:
+   - *Your audio twin is close to…*: city, age, star sign, usually listens, joined Spotify
+   - *How you're connected*: "hop from **A** to **B**", "top **N** %", shared **genre**
+   - *From your twin's library*: song, artist, play count
+2. **About you.** Your twin got the same kind of card about you, so you add your own nearest city, age and star sign (required), plus when you listen and when you joined (optional). That way your twin can recognize you.
+3. **Two-way matching** (`server/twins.js`). For people A and B:
+   - **A's clues → B's facts**, and **B's clues → A's facts**
+   - **A's and B's "connected" stories** should be the same: artists, genre, top %
 
-So entering your Wrapped by hand works for everyone. **Import from Spotify** is an optional button: it pre-fills the form and only works for the accounts you allowlist in the Spotify dashboard. It is hidden unless you configure it.
+   Each agreeing field adds evidence, measured in bits (≈ log₂ of how unlikely the coincidence is). For example, same city +10, same join month +7, both connecting artists +14. Each contradiction subtracts bits: different country, star sign or age. The total becomes a confidence that this person is *the* twin among everyone in the database: `1 / (1 + (N−1)·2^−bits)`. Real twins score 40+ bits, which works out to 99% even with 100k users.
+4. **Mutual confirmation.** Before both people confirm, a candidate shows only a confidence and ✓/✗ checks against your own clues: no name, no contact. When the other person reaches out first, you see the song they saw "from your library", so you can check it's really you. Once both say "that's my twin", names and contact details are revealed to the two of them.
+
+### Why not just "Log in with Spotify"?
+
+- The Spotify Web API has **no Wrapped or audio-twin data**. Logging in couldn't fetch any of these clues.
+- Since February 2026, apps in Spotify's **Development Mode can only authorize 5 allowlisted users**. Extended Quota Mode is only granted to large services.
+
+Screenshots are what every user already has, and reading them on-device is both easier and more private than an OAuth flow.
+
+### Privacy
+
+- No accounts. Creating a profile returns a secret **edit token** (kept in `localStorage`; only its SHA-256 hash is stored). There's also a **private link** (`/#k=<id>.<token>`) for opening the profile on another device. It sits in the URL fragment, so it never reaches the server logs.
+- Only the form's fields are stored, never screenshots. Users can delete their profile at any time. Profiles untouched for `PURGE_AFTER_DAYS` (default 180) are deleted automatically.
+- You can only send a "that's my twin" request to profiles that actually match your clues, so nobody can contact the whole database.
+- You should still add a short privacy notice for your deployment (GDPR: age, approximate location and contact handle are personal data).
 
 ## Stack
 
 | Part | What |
 | --- | --- |
 | Backend | Node.js 22 + Express 5 (`server/`) |
-| Database | SQLite via `better-sqlite3`, one file (`DATABASE_PATH`) |
-| Frontend | Plain HTML/CSS/JS, no build step (`public/`), served by the same server |
-| Tests | `node --test` (`test/`) |
-
-One process, one port, one SQLite file. That is all you need to host.
-
-### How matching works (`server/matching.js`)
-
-- Names are normalized: accents, case, punctuation, a leading "The", and "(feat. …)" or "- Remaster" suffixes on song titles.
-- Artists, songs and genres are each compared with a **rank-weighted cosine similarity**, so sharing your #1 artist counts more than sharing your #5.
-- A song only matches if the primary artist also matches, when both people filled in an artist.
-- Minutes listened adds a small "similar listening volume" bonus.
-- Weights: artists 45%, songs 30%, genres 15%, minutes 10%. If one person skipped a part, it is left out and the other weights are rescaled.
-- The score is shown on a square-root curve and labeled: *Audio Twin* (85+), *Musical Sibling* (65+), *Kindred Ears* (40+), *Distant Cousin* (15+).
-
-### Privacy model
-
-- No accounts. Creating a profile returns a secret **edit token**, which the browser keeps in `localStorage`. Only its SHA-256 hash is stored on the server. You need the token to view matches, edit or delete.
-- Only people who have entered their own Wrapped can see matches, and only within their own pool. Matches show the display name, the optional contact field and the shared items.
-- Spotify import: the access token is used once to read top artists and tracks and is then thrown away. Nothing is stored until the user saves the form.
+| Database | SQLite via `better-sqlite3`, one file |
+| Frontend | Plain HTML/CSS/JS modules, no build step (`public/`) |
+| OCR | `tesseract.js` 7 + English model, served from the app itself (`/vendor/...`) |
+| Tests | `node --test`: parser against real screenshot OCR output, matching, API |
 
 ## Run locally
 
@@ -49,7 +54,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000. Data goes to `./data/twins.db`.
+Open http://localhost:3000.
 
 ```bash
 npm test
@@ -59,36 +64,34 @@ npm test
 
 | Method | Path | Auth | |
 | --- | --- | --- | --- |
-| GET | `/api/config` | none | `{ spotifyEnabled, totalProfiles }` |
-| POST | `/api/profiles` | none | create; returns `{ profile, editToken }` |
-| GET/PUT/DELETE | `/api/profiles/:id` | `Bearer <editToken>` | read / update / delete own profile |
-| GET | `/api/profiles/:id/matches` | `Bearer <editToken>` | top 10 matches in your pool |
-| POST | `/api/groups` | none | `{ name }`; returns `{ code }` |
-| GET | `/api/groups/:code` | none | group name + member count |
-| GET | `/auth/spotify/login` | none | optional Spotify import |
+| POST | `/api/profiles` | none | `{ displayName, contact, self, twin }`; returns `{ profile, editToken }` |
+| GET/PUT/DELETE | `/api/profiles/:id` | `Bearer <editToken>` | own profile |
+| GET | `/api/profiles/:id/matches` | `Bearer` | candidates with confidence, checks and request state |
+| POST | `/api/profiles/:id/requests` | `Bearer` | `{ to }`: "that's my twin" |
+| DELETE | `/api/profiles/:id/requests/:to` | `Bearer` | undo |
+| GET | `/api/config` | none | `{ totalProfiles }` |
 
 ## Configuration
-
-See `.env.example`. `npm start` and `npm run dev` read a `.env` file automatically.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `PORT` | `3000` | HTTP port |
 | `DATABASE_PATH` | `./data/twins.db` | SQLite file. **Must be on persistent storage in production.** |
-| `TRUST_PROXY` | unset | Set to `1` behind a platform proxy (Fly, Render, Railway, nginx) so rate limiting sees real client IPs |
-| `PUBLIC_BASE_URL` | unset | e.g. `https://twins.example.com`, used for the Spotify redirect URI |
-| `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` | unset | Turns on the optional Import from Spotify button |
+| `TRUST_PROXY` | unset | `1` behind a platform proxy (Fly, Render, Railway, nginx), so rate limiting sees real IPs |
+| `PURGE_AFTER_DAYS` | `180` | Delete profiles not updated for this long |
+
+`npm start` and `npm run dev` read a `.env` file automatically (see `.env.example`).
 
 ## Hosting
 
-The app is a single stateful container (because of SQLite), so pick a host that gives you a **persistent disk**. Three good options:
+It's one stateful container (SQLite), so you need a host with a **persistent disk**. The heavy OCR runs in users' browsers, so the server stays tiny.
 
 ### Option A: Fly.io (recommended)
 
-Cheap, has persistent volumes, scales to zero when idle, and `fly.toml` is already in this repo.
+`fly.toml` is included.
 
 1. Install `flyctl`, then run `fly auth login`.
-2. Edit `fly.toml`: give `app` a unique name and set `primary_region` near your users (`arn` = Stockholm, `ams` = Amsterdam, `fra` = Frankfurt).
+2. Edit `fly.toml`: pick a unique `app` name and a `primary_region` near your users (`arn` Stockholm, `ams` Amsterdam, `fra` Frankfurt).
 3. Create the app and its volume:
    ```bash
    fly launch --no-deploy --copy-config
@@ -104,24 +107,22 @@ Cheap, has persistent volumes, scales to zero when idle, and `fly.toml` is alrea
    ```bash
    fly certs add twins.example.com
    ```
-   Then point a DNS CNAME at `<app>.fly.dev`.
+   Then add a DNS CNAME pointing to `<app>.fly.dev`.
 
-Keep it to **one machine**. SQLite on a volume can't be shared between machines. One small machine easily handles a Wrapped-season spike for a hobby app (matching is in memory, in milliseconds, up to tens of thousands of profiles per pool).
+Keep it to **one machine**: SQLite on a volume can't be shared between machines. One small machine handles a Wrapped-week spike fine for this workload. Matching is an in-memory scan of all profiles, which is fast up to ~100k.
 
 Backups:
 ```bash
 fly ssh sftp get /data/twins.db ./backup.db
 ```
-Volume snapshots are also taken daily.
+Fly also takes daily volume snapshots.
 
 ### Option B: Render or Railway
 
-- **Render**: create a Web Service from this repo with the Docker runtime. Add a **Persistent Disk** mounted at `/data` (paid instance types only), and set `TRUST_PROXY=1`.
-- **Railway**: deploy from GitHub (it detects the Dockerfile). Add a **Volume** mounted at `/data`, and set `TRUST_PROXY=1`.
+- **Render**: create a Web Service with the Docker runtime and a **Persistent Disk** at `/data` (paid instances only). Set `TRUST_PROXY=1`.
+- **Railway**: deploy from GitHub (it uses the Dockerfile), add a **Volume** at `/data`, and set `TRUST_PROXY=1`.
 
 ### Option C: Your own VPS or a university server
-
-Any Linux box with Docker:
 
 ```bash
 docker build -t audio-twin-finder .
@@ -131,7 +132,7 @@ docker build -t audio-twin-finder .
 docker run -d --name twins --restart unless-stopped -p 3000:3000 -v twin_data:/data -e TRUST_PROXY=1 audio-twin-finder
 ```
 
-Put Caddy (automatic HTTPS) or nginx in front. Caddyfile:
+Put Caddy in front for automatic HTTPS:
 
 ```
 twins.example.com {
@@ -139,26 +140,12 @@ twins.example.com {
 }
 ```
 
-Without Docker: run `npm ci --omit=dev && npm start` under systemd or pm2, with `DATABASE_PATH` set.
+### Not a good fit as-is
 
-### Not a good fit
-
-Vercel, Netlify and Cloudflare Workers are serverless, with no persistent local disk, so SQLite won't survive there. You'd have to swap `server/db.js` for a hosted database (Postgres, Turso/libSQL, Cloudflare D1). The data layer is small and kept in one file to make that easy.
-
-### Optional: enable Import from Spotify
-
-1. Go to https://developer.spotify.com/dashboard and create an app (Web API). This needs a Premium account.
-2. Add the redirect URI `https://<your-domain>/auth/spotify/callback`. For local testing use `http://127.0.0.1:3000/auth/spotify/callback`: Spotify no longer accepts `localhost`, only the loopback IP. Set `PUBLIC_BASE_URL=http://127.0.0.1:3000` to match.
-3. Under **User Management**, add the Spotify accounts allowed to connect (max 5 in Development Mode).
-4. Set the secrets. On Fly:
-   ```bash
-   fly secrets set SPOTIFY_CLIENT_ID=... SPOTIFY_CLIENT_SECRET=... PUBLIC_BASE_URL=https://<your-domain>
-   ```
-
-Anyone not on the allowlist gets a friendly message to enter their Wrapped by hand.
+Vercel, Netlify and Cloudflare Workers have no persistent disk. You'd need to swap `server/db.js` for a hosted database (Postgres, Turso/libSQL, D1). The data layer is one small file to make that easy.
 
 ## Ideas for later
 
-- Shareable result image (an Instagram story card) rendered with `<canvas>`.
-- Parse a screenshot of the Wrapped card (OCR) to skip typing.
-- Moderation and reporting of display names and contact fields if the public pool gets big.
+- Email or push notifications when your twin shows up (currently you check back via the private link).
+- More OCR languages: Wrapped is localized, so add `@tesseract.js-data/<lang>` models and translated regexes in `public/js/parse.js`.
+- A shareable "we found each other" story card.

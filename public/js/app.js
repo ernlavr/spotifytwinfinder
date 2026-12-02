@@ -1,0 +1,419 @@
+import { parseScreens, STAR_SIGNS, LISTEN_TIMES, MONTHS } from './parse.js';
+import { readImages, warmUp } from './ocr.js';
+
+const STORAGE_KEY = 'audio-twin-session';
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const el = (tag, { dataset, ...props } = {}, children = []) => {
+  const node = Object.assign(document.createElement(tag), props);
+  if (dataset) Object.assign(node.dataset, dataset);
+  for (const c of [].concat(children)) if (c !== null && c !== undefined && c !== false) node.append(c);
+  return node;
+};
+
+// ---------- session (profile id + secret edit token) ----------
+const store = {
+  get() {
+    try { return JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch { return null; }
+  },
+  set(v) {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(v)); } catch { /* private mode */ }
+    memory = v;
+  },
+  clear() {
+    try { localStorage.removeItem(STORAGE_KEY); } catch { /* ignore */ }
+    memory = null;
+  },
+};
+let memory = null; // fallback when localStorage is unavailable
+const session = () => store.get() ?? memory;
+
+async function api(path, { method = 'GET', body, auth = false } = {}) {
+  const headers = {};
+  if (body) headers['Content-Type'] = 'application/json';
+  const s = session();
+  if (auth && s) headers.Authorization = `Bearer ${s.token}`;
+  const res = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  if (res.status === 204) return null;
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.error || `Request failed (${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+function show(name) {
+  for (const v of $$('.view')) v.hidden = v.id !== `view-${name}`;
+  window.scrollTo({ top: 0 });
+}
+
+// ---------- form <-> data ----------
+const OPTIONS = {
+  signs: STAR_SIGNS.map((s) => [s, s]),
+  listens: LISTEN_TIMES.map((s) => [s, s]),
+  months: MONTHS.map((m, i) => [String(i + 1).padStart(2, '0'), m]),
+};
+
+function fillSelects() {
+  for (const sel of $$('select[data-options]')) {
+    const blank = sel.dataset.options === 'months' ? 'Month' : sel.required ? 'Choose…' : 'Not sure';
+    sel.replaceChildren(el('option', { value: '', textContent: blank }), ...OPTIONS[sel.dataset.options].map(([v, t]) => el('option', { value: v, textContent: t })));
+  }
+}
+
+const field = (path) => $(`[data-path="${path}"]`);
+
+function setField(path, value) {
+  const f = field(path);
+  if (f && value !== undefined && value !== null) f.value = value;
+}
+
+function setJoined(prefix, joined) {
+  const [year, month] = (joined || '').split('-');
+  setField(`${prefix}.joined.year`, year ?? '');
+  setField(`${prefix}.joined.month`, month ?? '');
+}
+
+function fillTwin(t = {}) {
+  for (const k of ['place', 'age', 'starSign', 'listens', 'genre', 'topPercent']) setField(`twin.${k}`, t[k]);
+  if (t.joined) setJoined('twin', t.joined);
+  if (t.artists) t.artists.forEach((a, i) => setField(`twin.artists.${i}`, a));
+  if (t.song) for (const k of ['title', 'artist', 'plays']) setField(`twin.song.${k}`, t.song[k]);
+}
+
+function fillForm(p) {
+  $('#profile-form').reset();
+  fillSelects();
+  if (!p) return;
+  setField('displayName', p.displayName);
+  setField('contact', p.contact);
+  for (const k of ['place', 'age', 'starSign', 'listens']) setField(`self.${k}`, p.self[k]);
+  setJoined('self', p.self.joined);
+  fillTwin(p.twin);
+}
+
+const val = (path) => field(path)?.value.trim() ?? '';
+const num = (path) => (val(path) === '' ? undefined : Number(val(path)));
+function joinedVal(prefix) {
+  const y = val(`${prefix}.joined.year`);
+  const m = val(`${prefix}.joined.month`);
+  return y && m ? `${y}-${m}` : undefined;
+}
+
+function readForm() {
+  return {
+    displayName: val('displayName'),
+    contact: val('contact'),
+    self: {
+      place: val('self.place'),
+      age: num('self.age'),
+      starSign: val('self.starSign'),
+      listens: val('self.listens') || undefined,
+      joined: joinedVal('self'),
+    },
+    twin: {
+      place: val('twin.place') || undefined,
+      age: num('twin.age'),
+      starSign: val('twin.starSign') || undefined,
+      listens: val('twin.listens') || undefined,
+      joined: joinedVal('twin'),
+      artists: [val('twin.artists.0'), val('twin.artists.1')].filter(Boolean),
+      genre: val('twin.genre') || undefined,
+      topPercent: num('twin.topPercent'),
+      song: val('twin.song.title')
+        ? { title: val('twin.song.title'), artist: val('twin.song.artist'), plays: num('twin.song.plays') }
+        : undefined,
+    },
+  };
+}
+
+function formError(msg) {
+  const box = $('#form-error');
+  box.textContent = msg;
+  box.hidden = !msg;
+  if (msg) box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+// ---------- screenshots ----------
+const SCREEN_NAMES = { profile: 'Location, age & star sign', connection: 'How you’re connected', song: 'Song from their library' };
+
+async function handleScreens(files) {
+  if (!files.length) return;
+  const status = $('#ocr-status');
+  status.hidden = false;
+  status.classList.remove('error');
+  try {
+    const { texts, failed } = await readImages(files, (i, n) => {
+      status.textContent = i < n ? `Reading screenshot ${i + 1} of ${n}…` : 'Done reading.';
+    });
+    const clues = parseScreens(texts);
+    const failNote = failed.length ? ` (Couldn't open: ${failed.join(', ')}.)` : '';
+    fillTwin(clues);
+
+    const found = $('#found');
+    found.hidden = false;
+    found.replaceChildren(
+      ...Object.entries(SCREEN_NAMES).map(([k, label]) =>
+        el('span', { className: `chip ${clues.found.includes(k) ? 'ok' : 'missing'}`, textContent: `${clues.found.includes(k) ? '✓' : '·'} ${label}` }),
+      ),
+    );
+    const missing = Object.keys(SCREEN_NAMES).filter((k) => !clues.found.includes(k));
+    status.textContent = clues.found.length
+      ? missing.length
+        ? 'Got it. Add the missing screenshot(s) too for a more certain match, and check the clues below.'
+        : 'All three screens read. Give the clues a quick check below.'
+      : "Couldn't recognise these as audio twin screens. Try clearer screenshots or type the clues below.";
+    status.textContent += failNote;
+    $('#clue-fields').open = true;
+  } catch (err) {
+    status.textContent = `${err.message} You can type the clues below instead.`;
+    status.classList.add('error');
+    $('#clue-fields').open = true;
+  }
+}
+
+// ---------- results ----------
+const STATUS_ICON = { match: '✓', close: '≈', mismatch: '✗', unknown: '?' };
+const SIDE_TITLES = {
+  theirs: 'Your clues fit them',
+  mine: 'Their clues fit you',
+  shared: 'Same "How you’re connected" story',
+};
+
+function checksBlock(checks) {
+  const groups = Object.keys(SIDE_TITLES)
+    .map((side) => [side, checks.filter((c) => c.side === side)])
+    .filter(([, list]) => list.length);
+  return el('div', { className: 'checks' }, groups.map(([side, list]) =>
+    el('div', { className: 'check-group' }, [
+      el('h4', { textContent: SIDE_TITLES[side] }),
+      el('ul', {}, list.map((c) => el('li', { className: c.status }, [
+        el('span', { className: 'icon', textContent: STATUS_ICON[c.status], ariaHidden: 'true' }),
+        `${c.label}`,
+        el('span', { className: 'sr', textContent: ` ${c.status}` }),
+      ]))),
+    ]),
+  ));
+}
+
+function candidateCard(c, index) {
+  const card = el('article', { className: `candidate${c.confirmed ? ' confirmed' : ''}` });
+
+  if (c.confirmed) {
+    card.append(el('div', { className: 'hero-match' }, [
+      el('p', { className: 'eyebrow', textContent: 'It’s a match. You both confirmed.' }),
+      el('p', { className: 'twin-name', textContent: c.twin.displayName }),
+      c.twin.contact ? el('p', { className: 'contact', textContent: c.twin.contact }) : el('p', { className: 'contact', textContent: 'They didn’t leave contact details.' }),
+      el('span', { className: 'twin-label', textContent: `${c.confidence}% clue match` }),
+    ]));
+    card.append(checksBlock(c.checks));
+    return card;
+  }
+
+  card.append(el('div', { className: 'cand-head' }, [
+    el('div', {}, [
+      el('h3', { textContent: index === 0 ? 'Your most likely twin' : `Possible twin #${index + 1}` }),
+      el('p', { className: 'muted', textContent: c.label }),
+    ]),
+    el('div', { className: 'ring', textContent: `${c.confidence}%`, title: 'How likely this is your Spotify twin' }),
+  ]));
+
+  if (c.theyAsked) {
+    const song = c.songClue;
+    card.append(el('div', { className: 'notice' }, [
+      el('strong', { textContent: 'They think you’re their twin!' }),
+      song ? el('p', {}, ['Their Wrapped showed this song “from your library”: ', el('strong', { textContent: song.title }), song.artist ? ` by ${song.artist}` : '', song.plays ? `, played ${song.plays} times.` : '.', ' Sound like you?']) : null,
+    ]));
+  }
+
+  card.append(checksBlock(c.checks));
+
+  const actions = el('div', { className: 'actions' });
+  if (c.iAsked) {
+    actions.append(
+      el('p', { className: 'muted waiting', textContent: 'You said this is your twin. Waiting for them to confirm…' }),
+      el('button', { className: 'btn btn-ghost btn-small', textContent: 'Undo', onclick: () => respond(c.id, false) }),
+    );
+  } else {
+    actions.append(el('button', {
+      className: 'btn btn-primary',
+      textContent: c.theyAsked ? 'Yes, that’s me. Confirm!' : 'That’s my twin',
+      onclick: () => respond(c.id, true),
+    }));
+  }
+  card.append(actions);
+  if (!c.iAsked) card.append(el('p', { className: 'fine', textContent: 'Names and contact details are only shown once you both confirm.' }));
+  return card;
+}
+
+async function respond(id, yes) {
+  const s = session();
+  try {
+    if (yes) await api(`/api/profiles/${s.id}/requests`, { method: 'POST', body: { to: id }, auth: true });
+    else await api(`/api/profiles/${s.id}/requests/${encodeURIComponent(id)}`, { method: 'DELETE', auth: true });
+  } catch (err) {
+    alert(err.message);
+  }
+  loadResults();
+}
+
+async function loadResults() {
+  const box = $('#results');
+  box.replaceChildren(el('p', { className: 'lead', textContent: 'Looking for your twin…' }));
+  show('results');
+  const s = session();
+  $('#share-link').value = location.origin;
+  $('#private-link').value = `${location.origin}/#k=${s.id}.${s.token}`;
+
+  try {
+    const data = await api(`/api/profiles/${s.id}/matches`, { auth: true });
+    box.replaceChildren();
+    const { candidates } = data;
+    if (!candidates.length) {
+      box.append(el('div', { className: 'empty' }, [
+        el('h2', { textContent: 'Your twin isn’t here yet' }),
+        el('p', { className: 'lead small', textContent: `None of the ${Math.max(0, data.poolSize - 1)} other people match your clues. Your profile is saved: as soon as your twin joins, they’ll find you and show up here. Share the link and check back.` }),
+      ]));
+      return;
+    }
+    const confirmed = candidates.filter((c) => c.confirmed);
+    const pending = candidates.filter((c) => !c.confirmed);
+    confirmed.forEach((c, i) => box.append(candidateCard(c, i)));
+    if (confirmed.length && pending.length) box.append(el('h3', { className: 'section-title', textContent: 'Other candidates' }));
+    pending.forEach((c, i) => box.append(candidateCard(c, i)));
+  } catch (err) {
+    if (err.status === 403 || err.status === 404) {
+      store.clear();
+      return showLanding('Your profile was not found. It may have been deleted.');
+    }
+    box.replaceChildren(el('p', { className: 'error', textContent: err.message }));
+  }
+}
+
+// ---------- navigation ----------
+async function openForm() {
+  formError('');
+  $('#ocr-status').hidden = true;
+  $('#found').hidden = true;
+  $('#clue-fields').open = false;
+  const s = session();
+  if (s) {
+    try {
+      const { profile } = await api(`/api/profiles/${s.id}`, { auth: true });
+      fillForm(profile);
+      $('#clue-fields').open = true;
+      $('#cancel-edit').hidden = false;
+      $('#submit-btn').textContent = 'Save';
+      show('form');
+      return;
+    } catch {
+      store.clear();
+    }
+  }
+  fillForm(null);
+  $('#cancel-edit').hidden = true;
+  $('#submit-btn').textContent = 'Find my twin';
+  show('form');
+  warmUp();
+}
+
+function showLanding(message = '') {
+  const notice = $('#landing-notice');
+  notice.hidden = !message;
+  notice.textContent = message;
+  show('landing');
+  api('/api/config').then(({ totalProfiles: n }) => {
+    const stat = $('#stat-line');
+    stat.replaceChildren();
+    if (n > 0) stat.append(el('strong', { textContent: n.toLocaleString() }), ` ${n === 1 ? 'person is' : 'people are'} looking for their twin.`);
+  }).catch(() => {});
+}
+
+function wire() {
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('[data-go="form"]')) openForm();
+    const copy = e.target.closest('[data-copy]');
+    if (copy) {
+      const input = $(`#${copy.dataset.copy}`);
+      navigator.clipboard?.writeText(input.value).catch(() => {});
+      input.select();
+      copy.textContent = 'Copied!';
+      setTimeout(() => { copy.textContent = 'Copy'; }, 1500);
+    }
+  });
+
+  const dz = $('#dropzone');
+  $('#screens').addEventListener('change', (e) => {
+    handleScreens([...e.target.files]);
+    e.target.value = ''; // allow picking the same files again
+  });
+  dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('over'); });
+  dz.addEventListener('dragleave', () => dz.classList.remove('over'));
+  dz.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dz.classList.remove('over');
+    handleScreens([...e.dataTransfer.files].filter((f) => f.type.startsWith('image/')));
+  });
+
+  $('#profile-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const body = readForm();
+    const clueCount = ['place', 'age', 'starSign', 'listens', 'joined', 'genre', 'topPercent'].filter((k) => body.twin[k] !== undefined).length + (body.twin.artists.length ? 1 : 0);
+    if (clueCount < 3) {
+      $('#clue-fields').open = true;
+      return formError('Upload your audio twin screenshots, or type at least 3 clues about your twin.');
+    }
+    if (!body.self.place || !body.self.age || !body.self.starSign) return formError('Add your nearest city, age and star sign so your twin can find you.');
+    if (!body.displayName) return formError('Add a name your twin will see once you both confirm.');
+    formError('');
+
+    const btn = $('#submit-btn');
+    btn.disabled = true;
+    try {
+      const s = session();
+      if (s && !$('#cancel-edit').hidden) {
+        await api(`/api/profiles/${s.id}`, { method: 'PUT', body, auth: true });
+      } else {
+        const { profile, editToken } = await api('/api/profiles', { method: 'POST', body });
+        store.set({ id: profile.id, token: editToken });
+      }
+      await loadResults();
+    } catch (err) {
+      formError(err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('#cancel-edit').addEventListener('click', loadResults);
+  $('#refresh').addEventListener('click', loadResults);
+  $('#edit-profile').addEventListener('click', openForm);
+  $('#delete-profile').addEventListener('click', async () => {
+    if (!confirm('Delete your profile? Your twin won’t be able to find you anymore.')) return;
+    try {
+      await api(`/api/profiles/${session().id}`, { method: 'DELETE', auth: true });
+    } catch (err) {
+      if (err.status !== 404 && err.status !== 403) return alert(err.message);
+    }
+    store.clear();
+    showLanding('Your profile has been deleted.');
+  });
+}
+
+function init() {
+  // Private link: /#k=<id>.<token> (fragment never reaches the server or referrers)
+  const m = location.hash.match(/^#k=([\w-]+)\.([\w-]+)$/);
+  if (m) {
+    store.set({ id: m[1], token: m[2] });
+    history.replaceState(null, '', '/');
+  }
+  if (session()) loadResults();
+  else showLanding();
+}
+
+fillSelects();
+wire();
+init();
