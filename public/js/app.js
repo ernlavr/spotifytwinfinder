@@ -491,9 +491,9 @@ async function loadStats() {
       const part = (name) => $(`[data-stat="${name}"]`, panel);
       part('found').textContent = s.twinsFound.toLocaleString();
       part('found-label').textContent = s.twinsFound === 1 ? 'twin match made' : 'twin matches made';
-      const possible = s.possibleMatches ?? 0;
-      part('possible').textContent = possible.toLocaleString();
-      part('possible-label').textContent = possible === 1 ? 'possible match' : 'possible matches';
+      const pot = s.potentialMatches;
+      part('potential').hidden = !pot;
+      if (pot) part('potential').textContent = `+ ${pot.toLocaleString()} likely ${pot === 1 ? 'pair' : 'pairs'} yet to confirm`;
       const mf = s.musicFriends ?? { open: 0, connected: 0 };
       part('friends').hidden = !mf.open;
       part('friends').textContent = `🎧 ${mf.connected.toLocaleString()} music ${mf.connected === 1 ? 'friend' : 'friends'} connected · ${mf.open.toLocaleString()} open to meeting people with their taste`;
@@ -501,7 +501,7 @@ async function loadStats() {
       part('total-label').textContent = s.total === 1 ? 'person searching' : 'people searching';
       meterRows(s.continents, part('continents'), s.total);
       meterRows(s.countries, part('countries'), s.total);
-      part('note').textContent = `A match is two people who both confirmed they're each other's twin. Possible matches are people who share both connecting artists, or one artist and their top genre, with someone here who isn't their twin. Regions come from the "nearest city" people entered; countries with fewer than ${s.minCount} people are grouped under "Other countries". Updates every minute.`;
+      part('note').textContent = `A match is two people who both confirmed they're each other's twin. Pairs yet to confirm would each see the other as their likely twin but haven't both said so yet (counted every 10 minutes). Regions come from the "nearest city" people entered; countries with fewer than ${s.minCount} people are grouped under "Other countries". Updates every minute.`;
       panel.hidden = s.total === 0;
     }
   } catch {

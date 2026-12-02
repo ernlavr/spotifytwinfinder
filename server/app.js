@@ -8,7 +8,8 @@ import { locate } from './geo.js';
 import { computeDiagnostics } from './diagnostics.js';
 import { Worker } from 'node:worker_threads';
 import { checkProfile } from './inputcheck.js';
-import { buildTasteIndex, countPossibleMatches, similarPeople, tasteMatch } from './taste.js';
+import { buildTasteIndex, similarPeople, tasteMatch } from './taste.js';
+import { countPotentialPairs } from './potential.js';
 import { STAR_SIGNS, LISTEN_TIMES } from '../public/js/parse.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -119,7 +120,7 @@ function rateLimit({ windowMs, max }) {
 // Aggregate counts for the public stats panel. Continents are always shown;
 // a country with fewer than `minCount` people is folded into "Other countries"
 // so a lone user in a country can't be singled out.
-export function computeStats(db, minCount = 2, tasteIndex = null) {
+export function computeStats(db, minCount = 2) {
   const profiles = db.allProfiles();
   const byCountry = new Map();
   const byContinent = new Map();
@@ -142,8 +143,6 @@ export function computeStats(db, minCount = 2, tasteIndex = null) {
   return {
     total: profiles.length,
     twinsFound: db.countMutualPairs(),
-    // People who share artists and genre with someone who isn't their twin.
-    possibleMatches: countPossibleMatches(tasteIndex ?? buildTasteIndex(profiles), db.twinPairs()),
     musicFriends: { open: db.tasteOpenIds().size, connected: db.countFriendPairs() },
     continents: rank(byContinent, 'Unknown', 10, 1),
     countries: rank(byCountry, 'Other countries', 10, minCount),
@@ -212,11 +211,28 @@ export function createApp(db, env = process.env) {
     return taste.index;
   };
 
+  // Likely twin pairs not confirmed yet (see potential.js). Takes a second or
+  // two, so it runs in a worker thread at most every 10 minutes.
+  let potential = { at: 0, value: null, running: false };
+  const refreshPotential = () => {
+    if (potential.running || Date.now() - potential.at < 10 * 60_000) return;
+    if (db.raw.memory) { // tests: no file for a worker to open
+      potential = { at: Date.now(), value: countPotentialPairs(db.allProfiles(), db.twinPairs()), running: false };
+      return;
+    }
+    potential.running = true;
+    const worker = new Worker(new URL('./diagnostics-worker.js', import.meta.url), { workerData: { file: db.raw.name, task: 'potential' } });
+    worker.once('message', ({ data }) => { potential = { ...potential, at: Date.now(), value: data }; });
+    worker.once('error', (err) => console.error('Potential matches failed:', err));
+    worker.once('exit', () => { potential.running = false; });
+  };
+
   const statsMin = Number(env.STATS_MIN_COUNT) || 2;
   let statsCache = { at: 0, data: null };
   app.get('/api/stats', readLimiter, (req, res) => {
-    if (Date.now() - statsCache.at > 60_000) statsCache = { at: Date.now(), data: computeStats(db, statsMin, tasteIndex()) };
-    res.json(statsCache.data);
+    refreshPotential();
+    if (Date.now() - statsCache.at > 60_000) statsCache = { at: Date.now(), data: computeStats(db, statsMin) };
+    res.json({ ...statsCache.data, potentialMatches: potential.value });
   });
 
   // Admin-only matching health report (aggregates only). Disabled unless ADMIN_TOKEN is set.
@@ -427,6 +443,7 @@ export function createApp(db, env = process.env) {
   app.use('/api', (req, res, next) => next(new HttpError(404, 'Not found.')));
 
   app.use(express.static(PUBLIC_DIR, { maxAge: 0, index: 'index.html' })); // revalidate each load so deploys show up at once
+  app.get('/terms', (req, res) => res.sendFile(path.join(PUBLIC_DIR, 'terms.html')));
   app.get('/{*splat}', (req, res) => res.sendFile(path.join(PUBLIC_DIR, 'index.html')));
 
   // eslint-disable-next-line no-unused-vars
