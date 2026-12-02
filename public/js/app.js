@@ -315,7 +315,7 @@ async function loadResults() {
   box.replaceChildren(el('p', { className: 'lead', textContent: 'Looking for your twin…' }));
   show('results');
   const s = session();
-  $('#share-link').value = location.origin;
+  setupSharing();
   $('#private-link').value = `${location.origin}/#k=${s.id}.${s.token}`;
 
   loadStats();
@@ -426,7 +426,54 @@ function showLanding(message = '') {
   loadStats();
 }
 
+// Sharing always uses the public site address, never the private #k= link
+// (that one lets anyone edit or delete the profile).
+const SHARE_TEXT = 'Find your Spotify Wrapped audio twin 🎧 Type in the clues from your Wrapped and see if your twin is here too';
+const SHARE_TAGS = '#SpotifyWrapped #AudioTwin';
+
+function setupSharing() {
+  const url = location.origin + '/';
+  const enc = encodeURIComponent;
+  $('#share-link').value = url;
+  const links = {
+    x: `https://x.com/intent/tweet?text=${enc(SHARE_TEXT)}&url=${enc(url)}&hashtags=SpotifyWrapped,AudioTwin`,
+    threads: `https://www.threads.net/intent/post?text=${enc(`${SHARE_TEXT} ${url}`)}`,
+    bluesky: `https://bsky.app/intent/compose?text=${enc(`${SHARE_TEXT} ${url}`)}`,
+    facebook: `https://www.facebook.com/sharer/sharer.php?u=${enc(url)}`,
+    whatsapp: `https://wa.me/?text=${enc(`${SHARE_TEXT} ${url}`)}`,
+    reddit: `https://www.reddit.com/submit?url=${enc(url)}&title=${enc('Find your Spotify Wrapped audio twin')}`,
+  };
+  for (const a of document.querySelectorAll('[data-share]')) a.href = links[a.dataset.share];
+  $('#share-native').hidden = !navigator.share;
+}
+
+async function nativeShare() {
+  try {
+    await navigator.share({ title: 'Audio Twin Finder', text: SHARE_TEXT, url: location.origin + '/' });
+    return true;
+  } catch (err) {
+    return err?.name === 'AbortError'; // closing the share sheet isn't a failure
+  }
+}
+
+// TikTok and Instagram have no "share a link" web address: use the phone's
+// share sheet (which lists them when installed), or copy a ready caption.
+async function shareToApps() {
+  if (navigator.share && matchMedia('(pointer: coarse)').matches && await nativeShare()) return;
+  const caption = `${SHARE_TEXT} ${location.origin}/ ${SHARE_TAGS}`;
+  const hint = $('#share-hint');
+  try {
+    await navigator.clipboard.writeText(caption);
+    hint.textContent = 'Caption and link copied. Paste them into your TikTok or Instagram post, story or bio.';
+  } catch {
+    hint.textContent = `Copy this into your TikTok or Instagram post, story or bio: ${caption}`;
+  }
+  hint.hidden = false;
+}
+
 function wire() {
+  $('#share-native').addEventListener('click', nativeShare);
+  $('#share-tiktok').addEventListener('click', shareToApps);
   document.addEventListener('click', (e) => {
     if (e.target.closest('[data-go="form"]')) openForm();
     const copy = e.target.closest('[data-copy]');

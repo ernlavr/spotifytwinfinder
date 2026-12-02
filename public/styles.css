@@ -137,6 +137,10 @@ input::placeholder { color: #6f6987; }
 .empty { text-align: center; padding: 40px 20px; background: rgba(26, 23, 38, .85); border-radius: var(--radius); margin: 20px 0; }
 .share { margin: 24px 0; }
 .share p { margin: 0 0 4px; font-weight: 700; }
+.share .share-why { font-weight: 400; color: var(--muted); font-size: .92rem; margin-bottom: 12px; }
+.share-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.share-buttons .btn { padding: 8px 14px; }
+.share .share-hint { font-weight: 400; font-size: .9rem; color: var(--lime); margin: 4px 0 6px; overflow-wrap: anywhere; }
 /* "Check your details" on the results page */
 .input-check { background: var(--surface); border: 1px solid rgba(255, 255, 255, .08); border-radius: var(--radius); padding: 18px 20px; margin: 20px 0; }
 .input-check.urgent { border-color: var(--orange); }
