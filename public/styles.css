@@ -140,6 +140,12 @@ input::placeholder { color: #6f6987; }
 .share .share-why { font-weight: 400; color: var(--muted); font-size: .92rem; margin-bottom: 12px; }
 .share-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .share-buttons .btn { padding: 8px 14px; }
+.empty .empty-share { font-weight: 700; margin: 14px 0 12px; }
+.empty:has(.share-social) { padding: 28px 18px 22px; }
+.share-social.in-empty { margin: 0; text-align: left; }
+.share-social.in-empty .share-title, .share-social.in-empty .share-why { display: none; }
+.share-social.in-empty .share-buttons { justify-content: center; }
+.share-social.in-empty .share-hint { text-align: center; }
 .share .share-hint { font-weight: 400; font-size: .9rem; color: var(--lime); margin: 4px 0 6px; overflow-wrap: anywhere; }
 /* "Check your details" on the results page */
 .input-check { background: var(--surface); border: 1px solid rgba(255, 255, 255, .08); border-radius: var(--radius); padding: 18px 20px; margin: 20px 0; }

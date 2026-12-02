@@ -310,7 +310,20 @@ async function respond(id, yes) {
   loadResults();
 }
 
+// The share block normally sits below the results; with no match yet it moves
+// into the "isn't here yet" card, right where people are looking.
+let shareBlock = null;
+let shareHome = null;
+function placeShare(card) {
+  shareBlock ??= $('.share-social');
+  shareHome ??= { parent: shareBlock.parentNode, next: shareBlock.nextSibling };
+  if (card) card.append(shareBlock);
+  else shareHome.parent.insertBefore(shareBlock, shareHome.next);
+  shareBlock.classList.toggle('in-empty', Boolean(card));
+}
+
 async function loadResults() {
+  placeShare(null); // back home before the results area is cleared
   const box = $('#results');
   box.replaceChildren(el('p', { className: 'lead', textContent: 'Looking for your twin…' }));
   show('results');
@@ -326,12 +339,18 @@ async function loadResults() {
     const check = inputCheckPanel(data.warnings);
     const urgent = data.warnings?.some((w) => w.level === 'warn');
     box.replaceChildren();
-    if (check && urgent) box.append(check);
+    // With no match, the share card goes first so its buttons are on screen
+    // without scrolling; otherwise problems that may hide the twin go first.
+    if (check && urgent && candidates.length) box.append(check);
     if (!candidates.length) {
-      box.append(el('div', { className: 'empty' }, [
+      const card = el('div', { className: 'empty' }, [
         el('h2', { textContent: 'Your twin isn’t here yet' }),
-        el('p', { className: 'lead small', textContent: `None of the ${Math.max(0, data.poolSize - 1)} other people match your clues. Your profile is saved: as soon as your twin joins, they’ll find you and show up here. Share the link and check back.` }),
-      ]));
+        el('p', { className: 'lead small', textContent: `None of the ${Math.max(0, data.poolSize - 1)} other people match your clues. Your profile is saved: as soon as your twin joins, they’ll find you and show up here.` }),
+        el('p', { className: 'empty-share', textContent: 'They can only find you if they hear about this too. Share it in one tap:' }),
+      ]);
+      box.append(card);
+      placeShare(card);
+      if (check && urgent) box.append(check);
     } else {
       const confirmed = candidates.filter((c) => c.confirmed);
       const pending = candidates.filter((c) => !c.confirmed);
