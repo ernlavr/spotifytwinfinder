@@ -112,9 +112,10 @@ function rateLimit({ windowMs, max }) {
   };
 }
 
-// Aggregate counts for the public stats panel. Any group smaller than
-// `minCount` is folded into "Other" so nobody can be singled out.
-export function computeStats(db, minCount = 3) {
+// Aggregate counts for the public stats panel. Continents are always shown;
+// a country with fewer than `minCount` people is folded into "Other countries"
+// so a lone user in a country can't be singled out.
+export function computeStats(db, minCount = 2) {
   const profiles = db.allProfiles();
   const byCountry = new Map();
   const byContinent = new Map();
@@ -125,9 +126,9 @@ export function computeStats(db, minCount = 3) {
     byCountry.set(country, (byCountry.get(country) ?? 0) + 1);
     byContinent.set(continent, (byContinent.get(continent) ?? 0) + 1);
   }
-  const rank = (map, otherLabel, limit) => {
+  const rank = (map, otherLabel, limit, min) => {
     const shown = [...map.entries()]
-      .filter(([name, n]) => name && n >= minCount)
+      .filter(([name, n]) => name && n >= min)
       .sort((a, b) => b[1] - a[1])
       .slice(0, limit)
       .map(([name, count]) => ({ name, count }));
@@ -137,8 +138,8 @@ export function computeStats(db, minCount = 3) {
   return {
     total: profiles.length,
     twinsFound: db.countMutualPairs(),
-    continents: rank(byContinent, 'Elsewhere', 10),
-    countries: rank(byCountry, 'Other countries', 10),
+    continents: rank(byContinent, 'Unknown', 10, 1),
+    countries: rank(byCountry, 'Other countries', 10, minCount),
     minCount,
   };
 }
@@ -192,7 +193,7 @@ export function createApp(db, env = process.env) {
   app.get('/api/health', (req, res) => res.json({ ok: true }));
   app.get('/api/config', (req, res) => res.json({ totalProfiles: db.countProfiles() }));
 
-  const statsMin = Number(env.STATS_MIN_COUNT) || 3;
+  const statsMin = Number(env.STATS_MIN_COUNT) || 2;
   let statsCache = { at: 0, data: null };
   app.get('/api/stats', readLimiter, (req, res) => {
     if (Date.now() - statsCache.at > 60_000) statsCache = { at: Date.now(), data: computeStats(db, statsMin) };
@@ -276,7 +277,7 @@ export function createApp(db, env = process.env) {
 
   app.use('/api', (req, res, next) => next(new HttpError(404, 'Not found.')));
 
-  app.use(express.static(PUBLIC_DIR, { maxAge: '1h', index: 'index.html' }));
+  app.use(express.static(PUBLIC_DIR, { maxAge: 0, index: 'index.html' })); // revalidate each load so deploys show up at once
   app.get('/{*splat}', (req, res) => res.sendFile(path.join(PUBLIC_DIR, 'index.html')));
 
   // eslint-disable-next-line no-unused-vars

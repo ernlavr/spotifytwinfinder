@@ -13,7 +13,7 @@ test('locates countries from "City, Country", including aliases', () => {
   assert.equal(locate('Somewhere, Atlantis'), null);
 });
 
-test('stats fold small groups into "Other" so nobody can be singled out', () => {
+test('stats fold small countries into "Other" so nobody can be singled out', () => {
   const db = openDatabase(':memory:');
   const add = (id, place) => db.insertProfile({ id, editTokenHash: 'x', displayName: id, contact: '', self: { place, age: 30, starSign: 'Leo' }, twin: {} });
   ['a', 'b', 'c', 'd'].forEach((id) => add(id, 'Copenhagen, Denmark'));
@@ -26,6 +26,14 @@ test('stats fold small groups into "Other" so nobody can be singled out', () => 
   db.addRequest('b', 'f'); // one-sided, not a found pair
 
   const s = computeStats(db, 3);
+  const loose = computeStats(db, 2);
+  // continents are never suppressed; unrecognised places count as Unknown
+  assert.deepEqual(loose.continents, [
+    { name: 'Europe', count: 8 },
+    { name: 'Asia', count: 1 },
+    { name: 'Unknown', count: 1, other: true },
+  ]);
+  assert.ok(!JSON.stringify(loose.countries).includes('Iceland'), 'single-person country stays hidden');
   assert.equal(s.total, 10);
   assert.equal(s.twinsFound, 1);
   assert.deepEqual(s.countries, [
@@ -33,10 +41,5 @@ test('stats fold small groups into "Other" so nobody can be singled out', () => 
     { name: 'Germany', count: 3 },
     { name: 'Other countries', count: 3, other: true },
   ]);
-  assert.deepEqual(s.continents, [
-    { name: 'Europe', count: 8 },
-    { name: 'Elsewhere', count: 2, other: true },
-  ]);
-  assert.ok(!JSON.stringify(s).includes('Iceland'));
-  assert.ok(!JSON.stringify(s).includes('Asia'));
+  assert.ok(!JSON.stringify(s.countries).includes('Iceland'));
 });

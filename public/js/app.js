@@ -312,10 +312,12 @@ async function loadStats() {
   try {
     const s = await api('/api/stats');
     $('#stat-total').textContent = s.total.toLocaleString();
+    $('#stat-total-label').textContent = s.total === 1 ? 'person looking for their twin' : 'people looking for their twin';
     $('#stat-found').textContent = s.twinsFound.toLocaleString();
+    $('#stat-found-label').textContent = s.twinsFound === 1 ? 'twin pair found each other' : 'twin pairs found each other';
     meterRows(s.continents, $('#stat-continents'), s.total);
     meterRows(s.countries, $('#stat-countries'), s.total);
-    $('#stat-note').textContent = `Based on the "nearest city" people entered. Places with fewer than ${s.minCount} people are grouped under "Other". Updates every minute.`;
+    $('#stat-note').textContent = `Based on the "nearest city" people entered. Countries with fewer than ${s.minCount} people are grouped under "Other countries". Updates every minute.`;
     $('#stats').hidden = s.total === 0;
   } catch {
     $('#stats').hidden = true;
