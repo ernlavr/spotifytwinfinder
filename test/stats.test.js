@@ -13,7 +13,7 @@ test('locates countries from "City, Country", including aliases', () => {
   assert.deepEqual(locate('Round Rock, Texas'), { country: 'United States', continent: 'North America' });
   assert.deepEqual(locate('Toronto, ON'), { country: 'Canada', continent: 'North America' });
   assert.deepEqual(locate('Leeds, England'), { country: 'United Kingdom', continent: 'Europe' });
-  assert.equal(locate('Aachen'), null);
+  assert.deepEqual(locate('Aachen'), { country: 'Germany', continent: 'Europe' }); // from the city list
   assert.equal(locate('Somewhere, Atlantis'), null);
 });
 

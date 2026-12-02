@@ -1,6 +1,7 @@
 # init
 node_modules/
-data/
+data/*
+!data/cities.tsv.gz
 .env
 *.db
 *.db-*

@@ -16,6 +16,7 @@
 
 import { normalizeName } from './normalize.js';
 import { parsePlace } from './geo.js';
+import { distanceKm } from './gazetteer.js';
 
 // Kept for callers/tests: city key + canonical country (or '').
 export function splitPlace(place) {
@@ -28,15 +29,30 @@ const has = (v) => v !== undefined && v !== null && v !== '';
 // --- per-field comparisons. Each returns { status, bits } or null if not comparable.
 
 // Spotify only says the twin is *close to* a city, and people describe their own
-// location in many ways ("Austin, TX", "Austin, Texas", "Round Rock, United
-// States"). Only two places that clearly resolve to different countries count
-// as a contradiction; a state/region is never mistaken for a country.
+// location in many ways ("Round Rock, TX" for a clue of "Austin, United States").
+// Both are looked up in a world city list and compared by distance; without
+// coordinates we fall back to names. Only clearly different countries count
+// against a match, and a state is never mistaken for a country.
+function minDistance(a, b) {
+  let best = Infinity;
+  for (const p of a) for (const q of b) best = Math.min(best, distanceKm(p, q));
+  return best;
+}
+
 function comparePlace(clue, actual) {
   if (!has(clue) || !has(actual)) return null;
   const a = parsePlace(clue);
   const b = parsePlace(actual);
-  if (a.city && a.city === b.city) return { status: 'match', bits: 10 };
-  if (a.country && b.country && a.country !== b.country) return { status: 'mismatch', bits: -10 };
+  const d = a.points.length && b.points.length ? minDistance(a.points, b.points) : null;
+  if (d !== null && d <= 30) return { status: 'match', bits: 10 };
+  // Same city name: a match unless both people actually wrote different countries
+  // (a guessed country, e.g. for a cut-off clue like "Birmingham,", doesn't count).
+  const statedConflict = a.countryGiven && b.countryGiven && a.country !== b.country;
+  if (a.city && a.city === b.city && !statedConflict) return { status: 'match', bits: 10 };
+  if (d !== null && d <= 80) return { status: 'close', bits: 6 }; // suburb or nearby town
+  if (a.country && b.country && a.country !== b.country) {
+    return { status: 'mismatch', bits: a.countryGiven && b.countryGiven ? -10 : -4 }; // a guessed country is weaker evidence
+  }
   if (a.region && b.region && a.region === b.region) return { status: 'close', bits: 4 }; // same state/province
   if (a.country && a.country === b.country) return { status: 'close', bits: 2 };
   return { status: 'unknown', bits: 0 };

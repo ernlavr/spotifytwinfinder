@@ -9,6 +9,7 @@ RUN npm ci --omit=dev
 
 COPY server ./server
 COPY public ./public
+COPY data ./data
 
 # SQLite lives here. Mount a persistent volume at /data.
 ENV DATABASE_PATH=/data/twins.db

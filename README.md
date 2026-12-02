@@ -149,3 +149,9 @@ Vercel, Netlify and Cloudflare Workers have no persistent disk. You'd need to sw
 - Email or push notifications when your twin shows up (currently you check back via the private link).
 - More OCR languages: Wrapped is localized, so add `@tesseract.js-data/<lang>` models and translated regexes in `public/js/parse.js`.
 - A shareable "we found each other" story card.
+
+## Location matching
+
+Twin clues say the twin is "close to" a city, while people type their own location however they like ("Round Rock, TX", "st louis", "Jacksonville flordia", "Colombo, SriLanka"). Both are looked up in a world city list (`data/cities.tsv.gz`: GeoNames cities with 1,000+ people, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), via the `all-the-cities` package) and compared by distance: within 30 km counts as a match, within 80 km as nearby. The parser also handles US states, Canadian provinces, Australian states and UK nations; country names in ~30 languages; small typos; and twin clues cut off by line wrapping in the screenshot ("Seoul, South"). A country guessed from a bare city name counts less than one the person wrote.
+
+Rebuild the city file with `npm run build:cities`.

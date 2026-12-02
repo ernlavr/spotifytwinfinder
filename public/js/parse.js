@@ -77,12 +77,19 @@ export function parseProfile(text) {
 
   const closeIdx = ls.findIndex((l) => /close to/i.test(l));
   if (closeIdx !== -1) {
-    // City is usually on the next line; sometimes on the same line.
+    // City is usually on the next line; sometimes on the same line. Long names
+    // wrap ("Seoul, South" / "Korea"), so take every line up to the Age row.
     const sameLine = ls[closeIdx].split(/close to/i)[1]?.trim();
-    const place = sameLine || ls[closeIdx + 1] || '';
+    const rest = [];
+    for (const l of ls.slice(closeIdx + 1, closeIdx + 4)) {
+      if (/\bage\b|star sign|usually|joined|^\d/i.test(l)) break;
+      rest.push(l);
+    }
+    const place = [sameLine, ...rest].filter(Boolean).join(' ')
+      .replace(/\s+,/g, ',').replace(/,(?=\S)/g, ', ').replace(/\s+/g, ' ').trim();
     const m = place.match(/^([\p{L}][\p{L} .'\-]*?),\s*([\p{L}][\p{L} .'\-]*)$/u);
     if (m) out.place = `${m[1].trim()}, ${m[2].trim()}`;
-    else if (place && /^[\p{L} .,'\-]+$/u.test(place)) out.place = place;
+    else if (place && /^[\p{L} .,'\-]+$/u.test(place)) out.place = place.replace(/[\s,]+$/, '');
   }
 
   const ageIdx = ls.findIndex((l) => /\bage\b/i.test(l));
