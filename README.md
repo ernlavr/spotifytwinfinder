@@ -32,7 +32,7 @@ Screenshots are what every user already has, and reading them on-device is both 
 - No accounts. Creating a profile returns a secret **edit token** (kept in `localStorage`; only its SHA-256 hash is stored). There's also a **private link** (`/#k=<id>.<token>`) for opening the profile on another device. It sits in the URL fragment, so it never reaches the server logs.
 - Only the form's fields are stored, never screenshots. Users can delete their profile at any time. Profiles untouched for `PURGE_AFTER_DAYS` (default 180) are deleted automatically.
 - You can only send a "that's my twin" request to profiles that actually match your clues, so nobody can contact the whole database.
-- The public stats (people per continent and country, shown after you submit) only count the country part of "your nearest city". Any country with fewer than `STATS_MIN_COUNT` people (default 2) is folded into "Other countries"; continents are always shown.
+- The public stats (twin matches made, people per continent and country; shown at the bottom of the main page and on the results page) only count the country part of "your nearest city". Any country with fewer than `STATS_MIN_COUNT` people (default 2) is folded into "Other countries"; continents are always shown.
 - You should still add a short privacy notice for your deployment (GDPR: age, approximate location and contact handle are personal data).
 
 ## Stack

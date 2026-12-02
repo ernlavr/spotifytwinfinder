@@ -196,6 +196,8 @@ details.hint a { color: var(--lime); }
 .kpi { background: var(--surface-2); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; }
 .kpi-value { font-size: clamp(2rem, 7vw, 2.8rem); font-weight: 700; line-height: 1.05; letter-spacing: -.03em; }
 .kpi-label { color: var(--muted); font-size: .85rem; }
+.kpi-matches .kpi-value { color: var(--lime); }
+#view-landing .stats { margin-top: 40px; }
 .meter-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px 28px; margin-top: 18px; }
 .meter-lists h4 { margin: 0 0 8px; font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
 .meters { list-style: none; margin: 0; padding: 0; }

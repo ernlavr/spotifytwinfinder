@@ -308,19 +308,24 @@ function meterRows(list, ul, total) {
   }));
 }
 
+// Fills every stats panel on the page (main page and results page share one template).
 async function loadStats() {
+  const panels = $$('.stats');
   try {
     const s = await api('/api/stats');
-    $('#stat-total').textContent = s.total.toLocaleString();
-    $('#stat-total-label').textContent = s.total === 1 ? 'person looking for their twin' : 'people looking for their twin';
-    $('#stat-found').textContent = s.twinsFound.toLocaleString();
-    $('#stat-found-label').textContent = s.twinsFound === 1 ? 'twin pair found each other' : 'twin pairs found each other';
-    meterRows(s.continents, $('#stat-continents'), s.total);
-    meterRows(s.countries, $('#stat-countries'), s.total);
-    $('#stat-note').textContent = `Based on the "nearest city" people entered. Countries with fewer than ${s.minCount} people are grouped under "Other countries". Updates every minute.`;
-    $('#stats').hidden = s.total === 0;
+    for (const panel of panels) {
+      const part = (name) => $(`[data-stat="${name}"]`, panel);
+      part('found').textContent = s.twinsFound.toLocaleString();
+      part('found-label').textContent = s.twinsFound === 1 ? 'twin match made' : 'twin matches made';
+      part('total').textContent = s.total.toLocaleString();
+      part('total-label').textContent = s.total === 1 ? 'person searching' : 'people searching';
+      meterRows(s.continents, part('continents'), s.total);
+      meterRows(s.countries, part('countries'), s.total);
+      part('note').textContent = `A match is two people who both confirmed they're each other's twin. Regions come from the "nearest city" people entered; countries with fewer than ${s.minCount} people are grouped under "Other countries". Updates every minute.`;
+      panel.hidden = s.total === 0;
+    }
   } catch {
-    $('#stats').hidden = true;
+    for (const panel of panels) panel.hidden = true;
   }
 }
 
@@ -356,11 +361,7 @@ function showLanding(message = '') {
   notice.hidden = !message;
   notice.textContent = message;
   show('landing');
-  api('/api/config').then(({ totalProfiles: n }) => {
-    const stat = $('#stat-line');
-    stat.replaceChildren();
-    if (n > 0) stat.append(el('strong', { textContent: n.toLocaleString() }), ` ${n === 1 ? 'person is' : 'people are'} looking for their twin.`);
-  }).catch(() => {});
+  loadStats();
 }
 
 function wire() {
@@ -445,8 +446,9 @@ function init() {
   else showLanding();
 }
 
-// Example screenshots (one template, shown on the landing page and the form)
+// Shared templates: example screenshots (main page + form), stats panel (main page + results)
 for (const slot of $$('[data-examples]')) slot.replaceWith($('#examples-tpl').content.cloneNode(true));
+for (const slot of $$('[data-stats]')) slot.replaceWith($('#stats-tpl').content.cloneNode(true));
 
 fillSelects();
 wire();

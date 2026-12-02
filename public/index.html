@@ -38,7 +38,7 @@
         <button class="btn btn-primary" data-go="form">Find my twin</button>
       </div>
       <p class="source-note">The code is public. <a href="https://github.com/ernlavr/spotifytwinfinder" target="_blank" rel="noopener noreferrer">See the code on GitHub</a>, including exactly what's stored and how matching works.</p>
-      <p class="stat" id="stat-line"></p>
+      <div data-stats></div>
     </section>
 
     <!-- Form -->
@@ -155,24 +155,7 @@
     <section id="view-results" class="view" hidden>
       <div id="results"></div>
 
-      <section class="stats" id="stats" aria-labelledby="stats-title" hidden>
-        <h3 class="section-title" id="stats-title">Who's looking</h3>
-        <div class="kpis">
-          <div class="kpi"><span class="kpi-value" id="stat-total">0</span><span class="kpi-label" id="stat-total-label">people looking for their twin</span></div>
-          <div class="kpi"><span class="kpi-value" id="stat-found">0</span><span class="kpi-label" id="stat-found-label">twin pairs found each other</span></div>
-        </div>
-        <div class="meter-lists">
-          <div>
-            <h4>By continent</h4>
-            <ul class="meters" id="stat-continents"></ul>
-          </div>
-          <div>
-            <h4>By country</h4>
-            <ul class="meters" id="stat-countries"></ul>
-          </div>
-        </div>
-        <p class="fine" id="stat-note"></p>
-      </section>
+      <div data-stats></div>
 
       <div class="share">
         <p>Your twin has to be here too. Share it:</p>
@@ -198,6 +181,27 @@
       </div>
     </section>
   </main>
+
+  <template id="stats-tpl">
+    <section class="stats" hidden>
+      <h3 class="section-title">Where people are searching</h3>
+      <div class="kpis">
+        <div class="kpi kpi-matches"><span class="kpi-value" data-stat="found">0</span><span class="kpi-label" data-stat="found-label">twin matches made</span></div>
+        <div class="kpi"><span class="kpi-value" data-stat="total">0</span><span class="kpi-label" data-stat="total-label">people searching</span></div>
+      </div>
+      <div class="meter-lists">
+        <div>
+          <h4>By continent</h4>
+          <ul class="meters" data-stat="continents"></ul>
+        </div>
+        <div>
+          <h4>By country</h4>
+          <ul class="meters" data-stat="countries"></ul>
+        </div>
+      </div>
+      <p class="fine" data-stat="note"></p>
+    </section>
+  </template>
 
   <template id="examples-tpl">
     <div class="examples" role="list" aria-label="The three Wrapped screens to screenshot">
