@@ -427,6 +427,7 @@ export function createApp(db, env = process.env) {
   app.use('/api', (req, res, next) => next(new HttpError(404, 'Not found.')));
 
   app.use(express.static(PUBLIC_DIR, { maxAge: 0, index: 'index.html' })); // revalidate each load so deploys show up at once
+  app.get('/terms', (req, res) => res.sendFile(path.join(PUBLIC_DIR, 'terms.html')));
   app.get('/{*splat}', (req, res) => res.sendFile(path.join(PUBLIC_DIR, 'index.html')));
 
   // eslint-disable-next-line no-unused-vars

@@ -175,3 +175,9 @@ test('share clicks are counted anonymously and show in diagnostics', async () =>
     srv.close();
   }
 });
+
+test('terms of use page is served at /terms', async () => {
+  const res = await fetch(base + '/terms');
+  assert.equal(res.status, 200);
+  assert.match(await res.text(), /Terms of Use[\s\S]*as is/);
+});

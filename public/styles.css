@@ -283,6 +283,16 @@ details.hint a { color: var(--lime); }
 }
 .coffee:hover { transform: translateY(-1px); }
 .coffee-note { color: var(--muted); margin: 24px 0 0; }
+.terms-note { color: var(--muted); font-size: .85rem; max-width: 60ch; margin: 14px 0 0; }
+.terms-note a, .terms-note a:visited, .legal a, .legal a:visited { color: #fff; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.legal { max-width: 720px; }
+.legal h1 { font-size: clamp(2rem, 6vw, 3.2rem); }
+.legal h2 { font-size: 1.25rem; margin: 32px 0 8px; letter-spacing: -.01em; }
+.legal p, .legal li { color: #d9d4ea; max-width: 68ch; }
+.legal ul { padding-left: 1.2em; }
+.legal li { margin: 6px 0; }
+.legal strong { color: var(--text); }
+.legal .actions { margin-top: 36px; }
 .source-note { color: var(--muted); font-size: .9rem; max-width: 60ch; margin: 4px 0 0; }
 .source-note a, .source-note a:visited, .footer-link, .footer-link:visited { color: #fff; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .footer-link { font-weight: 500; }
