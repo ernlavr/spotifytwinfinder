@@ -46,6 +46,23 @@ body {
 .brand-mark::before, .brand-mark::after { content: ''; position: absolute; top: 0; width: 20px; height: 20px; border-radius: 50%; }
 .brand-mark::before { left: 0; background: var(--pink); }
 .brand-mark::after { right: 0; background: var(--lime); mix-blend-mode: screen; }
+.brand { white-space: nowrap; min-width: 0; }
+.top-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.top-actions .btn-small { padding: 8px 14px; }
+.coffee-top { padding: 7px 12px; }
+@media (max-width: 520px) {
+  .topbar { padding: 14px 16px; gap: 8px; }
+  .coffee-text { display: none; }          /* just the cup on phones */
+  .coffee-top { padding: 7px 10px; }
+}
+.brand-mark { flex-shrink: 0; }
+@media (max-width: 400px) {
+  .brand { font-size: .92rem; gap: 8px; }
+  .top-actions { gap: 6px; }
+}
+@media (max-width: 369px) {
+  .brand-text { display: none; }          /* smallest phones: logo only */
+}
 
 
 main { flex: 1; width: 100%; max-width: 880px; margin: 0 auto; padding: 8px 16px 48px; }

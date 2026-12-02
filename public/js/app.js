@@ -47,6 +47,7 @@ async function api(path, { method = 'GET', body, auth = false } = {}) {
 
 function show(name) {
   for (const v of $$('.view')) v.hidden = v.id !== `view-${name}`;
+  $('#top-find').hidden = name === 'form'; // already there
   window.scrollTo({ top: 0 });
 }
 
