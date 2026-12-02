@@ -131,3 +131,26 @@ test('serves frontend, OCR assets and config', async () => {
   }
   assert.equal(typeof (await call('/api/config')).data.totalProfiles, 'number');
 });
+
+test('a confirmed twin stays visible even if matching would no longer suggest them', async () => {
+  // Confirmed pairs are stored as two requests, not recomputed from clues, so
+  // later changes to scoring or place parsing can't hide an existing match.
+  const a = await call('/api/profiles', { method: 'POST', body: { ...ana, displayName: 'Ana2', contact: '@ana2' } });
+  const b = await call('/api/profiles', { method: 'POST', body: { ...ben, displayName: 'Ben2', contact: '@ben2' } });
+  const A = { id: a.data.profile.id, token: a.data.editToken };
+  const B = { id: b.data.profile.id, token: b.data.editToken };
+  assert.equal((await call(`/api/profiles/${A.id}/requests`, { method: 'POST', token: A.token, body: { to: B.id } })).status, 201);
+  assert.equal((await call(`/api/profiles/${B.id}/requests`, { method: 'POST', token: B.token, body: { to: A.id } })).status, 201);
+
+  // Ana's clues now contradict Ben completely.
+  const far = { ...ana, displayName: 'Ana2', contact: '@ana2', twin: { place: 'Lima, Peru', age: 60, starSign: 'Aries', artists: ['Someone Else', 'Nobody'] } };
+  assert.equal((await call(`/api/profiles/${A.id}`, { method: 'PUT', token: A.token, body: far })).status, 200);
+
+  for (const [me, other, contact] of [[A, B, '@ben2'], [B, A, '@ana2']]) {
+    const m = await call(`/api/profiles/${me.id}/matches`, { token: me.token });
+    const c = m.data.candidates.find((x) => x.id === other.id);
+    assert.ok(c, 'confirmed twin still listed');
+    assert.equal(c.confirmed, true);
+    assert.equal(c.twin.contact, contact);
+  }
+});

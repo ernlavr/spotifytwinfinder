@@ -222,7 +222,9 @@ function lookupUncached(key, cc, admin, exact) {
       if (best > max) found = [];
     }
   }
-  hits = filter([...new Set(found.flatMap(slots))].map(rec));
+  // A guessed spelling must also be in the state the person wrote ("Berlin
+  // heights, Ohio" is not Berwyn Heights, Maryland); exact names may fall back.
+  hits = [...new Set(found.flatMap(slots))].map(rec).filter((r) => (!cc || r.cc === cc) && (!admin || r.admin === admin));
   return hits.sort((a, b) => b.pop - a.pop);
 }
 
