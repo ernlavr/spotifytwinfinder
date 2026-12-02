@@ -154,3 +154,24 @@ test('a confirmed twin stays visible even if matching would no longer suggest th
     assert.equal(c.twin.contact, contact);
   }
 });
+
+test('share clicks are counted anonymously and show in diagnostics', async () => {
+  const app = createApp(openDatabase(':memory:'), { ADMIN_TOKEN: 'secret-token-456' });
+  const srv = await new Promise((resolve) => { const s = app.listen(0, () => resolve(s)); });
+  const url = `http://127.0.0.1:${srv.address().port}`;
+  const send = (body) => fetch(url + '/api/share-events', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  try {
+    assert.equal((await send({ platform: 'whatsapp', placement: 'no-match' })).status, 204);
+    assert.equal((await send({ platform: 'whatsapp', placement: 'results' })).status, 204);
+    assert.equal((await send({ platform: 'x', placement: 'no-match' })).status, 204);
+    assert.equal((await send({ platform: 'myspace', placement: 'no-match' })).status, 400);
+    assert.equal((await send({ platform: 'x', placement: 'footer' })).status, 400);
+    const d = await (await fetch(url + '/api/admin/diagnostics', { headers: { Authorization: 'Bearer secret-token-456' } })).json();
+    assert.equal(d.shares.total, 3);
+    assert.deepEqual(d.shares.byPlatform, { whatsapp: 2, x: 1 });
+    assert.deepEqual(d.shares.byPlacement, { 'no-match': 2, results: 1 });
+    assert.equal(d.shares.last24h, 3);
+  } finally {
+    srv.close();
+  }
+});

@@ -30,6 +30,15 @@ export function openDatabase(file = DB_PATH) {
       PRIMARY KEY (from_id, to_id)
     );
     CREATE INDEX IF NOT EXISTS twin_requests_to ON twin_requests(to_id);
+
+    -- Anonymous share-button clicks: which button, where on the page, when.
+    -- Nothing about who clicked (no profile, IP or browser details).
+    CREATE TABLE IF NOT EXISTS share_events (
+      id          INTEGER PRIMARY KEY,
+      platform    TEXT NOT NULL,   -- x, whatsapp, native, tiktok-instagram, copy-link, ...
+      placement   TEXT NOT NULL,   -- no-match (in the "isn't here yet" card) or results
+      created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `);
 
   const stmt = {
@@ -51,6 +60,7 @@ export function openDatabase(file = DB_PATH) {
     removeRequest: db.prepare('DELETE FROM twin_requests WHERE from_id = ? AND to_id = ?'),
     requestsFrom: db.prepare('SELECT to_id FROM twin_requests WHERE from_id = ?'),
     requestsTo: db.prepare('SELECT from_id FROM twin_requests WHERE to_id = ?'),
+    addShare: db.prepare('INSERT INTO share_events (platform, placement) VALUES (?, ?)'),
     mutualPairs: db.prepare(`
       SELECT COUNT(*) AS n FROM twin_requests a
       JOIN twin_requests b ON a.from_id = b.to_id AND a.to_id = b.from_id
@@ -102,5 +112,14 @@ export function openDatabase(file = DB_PATH) {
     requestsFrom: (id) => new Set(stmt.requestsFrom.all(id).map((r) => r.to_id)),
     requestsTo: (id) => new Set(stmt.requestsTo.all(id).map((r) => r.from_id)),
     countMutualPairs: () => stmt.mutualPairs.get().n,
+    addShareEvent: (platform, placement) => stmt.addShare.run(platform, placement),
+    shareStats: () => ({
+      total: db.prepare('SELECT COUNT(*) AS n FROM share_events').get().n,
+      last24h: db.prepare("SELECT COUNT(*) AS n FROM share_events WHERE created_at > datetime('now', '-1 day')").get().n,
+      byPlatform: Object.fromEntries(db.prepare('SELECT platform, COUNT(*) AS n FROM share_events GROUP BY platform ORDER BY n DESC').all().map((r) => [r.platform, r.n])),
+      byPlacement: Object.fromEntries(db.prepare('SELECT placement, COUNT(*) AS n FROM share_events GROUP BY placement ORDER BY n DESC').all().map((r) => [r.placement, r.n])),
+      perHourLast48h: db.prepare(`SELECT strftime('%Y-%m-%d %H:00', created_at) AS hour, COUNT(*) AS n FROM share_events
+        WHERE created_at > datetime('now', '-2 days') GROUP BY hour ORDER BY hour`).all(),
+    }),
   };
 }

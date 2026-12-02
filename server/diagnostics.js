@@ -93,5 +93,6 @@ export function computeDiagnostics(db, { sampleSize = Infinity } = {}) {
     checkResultsForShownCandidates: statusCounts,
     mutualBestStrongPairs: mutualBestStrong,
     twinRequests: { total: requests, confirmedPairs: db.countMutualPairs() },
+    shares: db.shareStats(),
   };
 }

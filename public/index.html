@@ -6,6 +6,17 @@
   <title>Audio Twin Finder</title>
   <meta name="description" content="Spotify Wrapped 2026 gave you an audio twin. Upload the screenshots and find out who they really are.">
   <meta name="theme-color" content="#0d0b14">
+  <!-- Link previews on social media and messaging apps -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Audio Twin Finder">
+  <meta property="og:title" content="Find your Spotify Wrapped audio twin">
+  <meta property="og:description" content="Type in the clues from your Wrapped. If your audio twin has signed up too, you'll find each other.">
+  <meta property="og:url" content="https://spotifytwin.fly.dev/">
+  <meta property="og:image" content="https://spotifytwin.fly.dev/img/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Audio Twin Finder: find your Spotify Wrapped audio twin">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='38' cy='50' r='30' fill='%23ff4fa3'/><circle cx='62' cy='50' r='30' fill='%23c6ff3d' fill-opacity='.85'/></svg>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -161,10 +172,22 @@
 
       <div data-stats></div>
 
-      <div class="share">
-        <p>Your twin has to be here too. Share it:</p>
+      <div class="share share-social">
+        <p class="share-title">Your twin has to be here too. Share it:</p>
+        <p class="share-why">They can only find you if they've signed up as well, so every share raises your chances.</p>
+        <div class="share-buttons">
+          <button class="btn btn-primary btn-small" id="share-native" hidden>Share…</button>
+          <button class="btn btn-small" id="share-tiktok">TikTok / Instagram</button>
+          <a class="btn btn-small" data-share="x" target="_blank" rel="noopener noreferrer">X</a>
+          <a class="btn btn-small" data-share="threads" target="_blank" rel="noopener noreferrer">Threads</a>
+          <a class="btn btn-small" data-share="bluesky" target="_blank" rel="noopener noreferrer">Bluesky</a>
+          <a class="btn btn-small" data-share="facebook" target="_blank" rel="noopener noreferrer">Facebook</a>
+          <a class="btn btn-small" data-share="whatsapp" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+          <a class="btn btn-small" data-share="reddit" target="_blank" rel="noopener noreferrer">Reddit</a>
+        </div>
+        <p class="share-hint" id="share-hint" role="status" hidden></p>
         <div class="inline">
-          <input id="share-link" readonly>
+          <input id="share-link" readonly aria-label="Link to share">
           <button class="btn btn-small" data-copy="share-link">Copy</button>
         </div>
       </div>
