@@ -23,7 +23,7 @@ function topTails(places, min = 3, limit = 25) {
     .map(([tail, count]) => ({ tail, count }));
 }
 
-export function computeDiagnostics(db) {
+export function computeDiagnostics(db, { sampleSize = 300 } = {}) {
   const profiles = db.allProfiles();
   const total = profiles.length;
   const filled = (half, fields) => Object.fromEntries(fields.map((f) => {
@@ -39,19 +39,25 @@ export function computeDiagnostics(db) {
     return { count: n, pct: pct(n, total) };
   };
 
-  // Best candidate per person, using the live algorithm.
+  // Best candidate per person, using the live algorithm. Comparing everyone
+  // with everyone grows with the square of the pool (12M pairs at 3,500 people)
+  // and would stall the live server, so it's estimated from a random sample.
   const buckets = { 'below 0': 0, '0-6': 0, '6-12': 0, '12-20': 0, '20-30': 0, '30+': 0 };
   const statusCounts = {};
   let withCandidate = 0;
   const best = new Map();
-  for (const me of profiles) {
+  const sample = profiles.length > sampleSize
+    ? [...profiles].sort(() => Math.random() - 0.5).slice(0, sampleSize)
+    : profiles;
+  for (const me of sample) {
     let top = null;
     for (const other of profiles) {
       if (other.id === me.id) continue;
-      const r = compareProfiles(me, other);
-      if (!top || r.bits > top.bits) top = { id: other.id, ...r };
+      const r = compareProfiles(me, other, { withChecks: false });
+      if (!top || r.bits > top.bits) top = { id: other.id, other, bits: r.bits };
     }
     if (!top) continue;
+    top.checks = compareProfiles(me, top.other).checks;
     best.set(me.id, top);
     const b = top.bits;
     buckets[b < 0 ? 'below 0' : b < 6 ? '0-6' : b < 12 ? '6-12' : b < 20 ? '12-20' : b < 30 ? '20-30' : '30+']++;
@@ -64,7 +70,7 @@ export function computeDiagnostics(db) {
       }
     }
   }
-  // Pairs that are each other's best candidate with strong evidence.
+  // Pairs that are each other's best candidate with strong evidence (among the sample).
   let mutualBestStrong = 0;
   for (const [id, top] of best) {
     if (top.bits >= 20 && best.get(top.id)?.id === id && id < top.id) mutualBestStrong++;
@@ -80,8 +86,9 @@ export function computeDiagnostics(db) {
     selfFilled: filled('self', SELF_FIELDS),
     countryResolved: { self: resolved('self'), twin: resolved('twin') },
     placeFormats: { self: topTails(profiles.map((p) => p.self?.place)), twin: topTails(profiles.map((p) => p.twin?.place)) },
+    sampledPeople: sample.length, // the best-candidate figures below cover this many people
     bestCandidateBits: buckets,
-    peopleWithAShownCandidate: { count: withCandidate, pct: pct(withCandidate, total) },
+    peopleWithAShownCandidate: { count: withCandidate, pct: pct(withCandidate, sample.length) },
     checkResultsForShownCandidates: statusCounts,
     mutualBestStrongPairs: mutualBestStrong,
     twinRequests: { total: requests, confirmedPairs: db.countMutualPairs() },

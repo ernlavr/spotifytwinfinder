@@ -77,10 +77,65 @@ test('locations: messy real-world input is normalized', () => {
   assert.equal(placeStatus('Tbilisi, Georgia', 'Batumi, Georgia'), 'close'); // the country
 });
 
+test('locations: second round of real-world cases', () => {
+  const placeStatus = (clue, self) => {
+    const a = { id: 'a', self: { place: 'X', age: 30, starSign: 'Leo' }, twin: { place: clue } };
+    const b = { id: 'b', self: { place: self, age: 26, starSign: 'Scorpio' }, twin: {} };
+    return compareProfiles(a, b).checks.find((c) => c.field === 'place').status;
+  };
+  // city names that end in a country name
+  assert.equal(placeStatus('Port of Spain,', 'Port of Spain, Trinidad and Tobago'), 'match');
+  assert.equal(placeStatus('San Salvador,', 'San Salvador, El Salvador'), 'match');
+  // a state alone is not a foreign city
+  assert.equal(placeStatus('Miami, United States', 'Florida'), 'close');
+  assert.equal(placeStatus('Albuquerque, United States', 'New Mexico'), 'close');
+  assert.equal(placeStatus('Richmond, United States', 'Virginia, USA'), 'close');
+  // country or state first
+  assert.equal(placeStatus('Vienna, Austria', 'Austria, Vienna'), 'match');
+  assert.equal(placeStatus('Dhaka, Bangladesh', 'Bangladesh dhaka'), 'match');
+  // two-letter codes with two meanings: the city decides
+  assert.equal(placeStatus('Los Angeles, United States', 'Los Angeles, CA'), 'match');
+  assert.equal(placeStatus('Toronto, Canada', 'Toronto, CA'), 'match');
+  assert.equal(placeStatus('Perth, Australia', 'Perth, WA'), 'match');
+  assert.equal(placeStatus('Tbilisi, Georgia', 'Columbus, Georgia'), 'mismatch'); // the US state
+  // state glued to the city, old abbreviations, typos
+  assert.equal(placeStatus('San Antonio, United States', 'San Antonio Texas'), 'match');
+  assert.equal(placeStatus('Tampa, United States', 'tampa florida united states'), 'match');
+  assert.equal(placeStatus('Boston, United States', 'Boston mass'), 'match');
+  assert.equal(placeStatus('Fort Lauderdale, United States', 'fortlaurdale'), 'match');
+  assert.equal(placeStatus('Boise, United States', 'bosie'), 'match');
+  assert.equal(placeStatus('Grand Rapids, United States', 'Holland, Michigan'), 'close');
+  // other languages and scripts
+  assert.equal(placeStatus('Cape Town, South Africa', 'Ciudad del Cabo, Sudáfrica'), 'match');
+  assert.equal(placeStatus('Helsinki, Finland', 'Хельсинки, Финляндия'), 'match');
+  // OCR damage in clues
+  assert.equal(placeStatus('Bricdlgetown,', 'Bridgetown, Barbados'), 'match');
+  assert.equal(placeStatus('Andorrala Vella,', 'Andorra la Vella'), 'match');
+});
+
+test('artists and genres: spelling variants match', async () => {
+  const { artistKey } = await import('../server/twins.js');
+  assert.equal(artistKey('| Prevail'), artistKey('I Prevail'));
+  assert.equal(artistKey('$uicideBoy$'), artistKey('Suicideboy$'));
+  assert.equal(artistKey('A$AP Rocky'), artistKey('ASAP Rocky'));
+  assert.equal(artistKey('Florence + The Machine'), artistKey('Florence and the Machine'));
+  assert.equal(artistKey('J Balvin'), artistKey('JBalvin'));
+  assert.equal(artistKey('AC/DC'), artistKey('ACDC'));
+  const shared = (x, y, gx, gy) => {
+    const a = { id: 'a', self: {}, twin: { artists: x, genre: gx } };
+    const b = { id: 'b', self: {}, twin: { artists: y, genre: gy } };
+    return Object.fromEntries(compareProfiles(a, b).checks.map((c) => [c.field, c.status]));
+  };
+  assert.deepEqual(shared(['HUNTR/X', 'Tv girl'], ['Huntrix', 'TVGirl'], 'Hip Hop', 'hip-hop'), { artists: 'match', genre: 'match' });
+  assert.deepEqual(shared(['Drake', 'Muse'], ['Blake', 'Muze'], 'R&B', 'RnB'), { artists: 'mismatch', genre: 'match' }); // short names: no typo matching
+});
+
 test('OCR: wrapped place names are joined', async () => {
   const { parseProfile } = await import('../public/js/parse.js');
   assert.equal(parseProfile('Your audio twin is close to\nSeoul, South\nKorea\nAge Star sign\n26 Scorpio').place, 'Seoul, South Korea');
   assert.equal(parseProfile('Your audio twin is close to\nCopenhagen,\nDenmark\nAge Star sign').place, 'Copenhagen, Denmark');
+  const { parseConnection } = await import('../public/js/parse.js');
+  assert.deepEqual(parseConnection('You two hop from | Prevail to Bring Me The Horizon without missing a beat.').artists, ['I Prevail', 'Bring Me The Horizon']);
 });
 
 test('real twins score very high and symmetric', () => {

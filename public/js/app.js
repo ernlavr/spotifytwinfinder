@@ -250,6 +250,55 @@ function candidateCard(c, index) {
   return card;
 }
 
+// ---------- "check your details" ----------
+// The server flags input that may stop the twin from matching (no city, a place
+// we can't find, a name in several countries, garbled artists) or that doesn't
+// look like Spotify's "City, Country". Suggestions can be applied in one click.
+const FOCUS_FOR = { 'self.place': 'self.place', 'twin.place': 'twin.place', 'twin.artists': 'twin.artists.0', self: 'self.joined.month', twin: 'twin.age' };
+
+function inputCheckPanel(warnings) {
+  if (!warnings?.length) return null;
+  const urgent = warnings.some((w) => w.level === 'warn');
+  return el('section', { className: `input-check${urgent ? ' urgent' : ''}` }, [
+    el('h3', { textContent: urgent ? 'Check your details' : 'Tips for a better match' }),
+    el('p', { className: 'ic-intro', textContent: 'Your twin is found by comparing what you typed with what Spotify shows. Spotify writes places as City, Country, like “Aachen, Germany” (City, State, Country works too).' }),
+    el('ul', {}, warnings.map((w) => el('li', { className: w.level }, [
+      el('span', { className: 'ic-badge', textContent: w.level === 'warn' ? 'Check' : 'Tip' }),
+      el('div', { className: 'ic-body' }, [
+        el('p', { className: 'ic-label' }, [
+          el('strong', { textContent: w.label }),
+          w.value ? el('span', { className: 'ic-value', textContent: `  “${w.value}”` }) : null,
+        ]),
+        el('p', { className: 'ic-msg', textContent: w.message }),
+        el('div', { className: 'ic-actions' }, [
+          ...w.suggestions.map((sug) => el('button', {
+            className: 'btn btn-small btn-suggest', type: 'button', textContent: `Use “${sug}”`,
+            onclick: (e) => applySuggestion(w, sug, e.currentTarget),
+          })),
+          el('button', { className: 'btn btn-ghost btn-small', type: 'button', textContent: w.suggestions.length ? 'Edit instead' : 'Edit', onclick: () => openForm(FOCUS_FOR[w.field]) }),
+        ]),
+      ]),
+    ]))),
+  ]);
+}
+
+async function applySuggestion(w, value, button) {
+  const s = session();
+  button.disabled = true;
+  try {
+    const { profile } = await api(`/api/profiles/${s.id}`, { auth: true });
+    const body = { displayName: profile.displayName, contact: profile.contact, self: { ...profile.self }, twin: { ...profile.twin } };
+    if (w.field === 'self.place') body.self.place = value;
+    else if (w.field === 'twin.place') body.twin.place = value;
+    else if (w.field === 'twin.artists') body.twin.artists = (body.twin.artists ?? []).map((a) => (a === w.value ? value : a));
+    await api(`/api/profiles/${s.id}`, { method: 'PUT', body, auth: true });
+    loadResults();
+  } catch (err) {
+    button.disabled = false;
+    alert(err.message);
+  }
+}
+
 async function respond(id, yes) {
   const s = session();
   try {
@@ -272,20 +321,25 @@ async function loadResults() {
   loadStats();
   try {
     const data = await api(`/api/profiles/${s.id}/matches`, { auth: true });
-    box.replaceChildren();
     const { candidates } = data;
+    // Problems that may hide the twin go first; mere format tips after the results.
+    const check = inputCheckPanel(data.warnings);
+    const urgent = data.warnings?.some((w) => w.level === 'warn');
+    box.replaceChildren();
+    if (check && urgent) box.append(check);
     if (!candidates.length) {
       box.append(el('div', { className: 'empty' }, [
         el('h2', { textContent: 'Your twin isn’t here yet' }),
         el('p', { className: 'lead small', textContent: `None of the ${Math.max(0, data.poolSize - 1)} other people match your clues. Your profile is saved: as soon as your twin joins, they’ll find you and show up here. Share the link and check back.` }),
       ]));
-      return;
+    } else {
+      const confirmed = candidates.filter((c) => c.confirmed);
+      const pending = candidates.filter((c) => !c.confirmed);
+      confirmed.forEach((c, i) => box.append(candidateCard(c, i)));
+      if (confirmed.length && pending.length) box.append(el('h3', { className: 'section-title', textContent: 'Other candidates' }));
+      pending.forEach((c, i) => box.append(candidateCard(c, i)));
     }
-    const confirmed = candidates.filter((c) => c.confirmed);
-    const pending = candidates.filter((c) => !c.confirmed);
-    confirmed.forEach((c, i) => box.append(candidateCard(c, i)));
-    if (confirmed.length && pending.length) box.append(el('h3', { className: 'section-title', textContent: 'Other candidates' }));
-    pending.forEach((c, i) => box.append(candidateCard(c, i)));
+    if (check && !urgent) box.append(check);
   } catch (err) {
     if (err.status === 403 || err.status === 404) {
       store.clear();
@@ -331,7 +385,7 @@ async function loadStats() {
 }
 
 // ---------- navigation ----------
-async function openForm() {
+async function openForm(focus) {
   formError('');
   $('#ocr-status').hidden = true;
   $('#found').hidden = true;
@@ -345,6 +399,13 @@ async function openForm() {
       $('#cancel-edit').hidden = false;
       $('#submit-btn').textContent = 'Save';
       show('form');
+      const target = typeof focus === 'string' ? field(focus) : null; // from "Check your details"
+      if (target) {
+        target.scrollIntoView({ block: 'center' });
+        target.focus({ preventScroll: true });
+        target.classList.add('flash');
+        setTimeout(() => target.classList.remove('flash'), 1600);
+      }
       return;
     } catch {
       store.clear();
@@ -423,7 +484,7 @@ function wire() {
 
   $('#cancel-edit').addEventListener('click', loadResults);
   $('#refresh').addEventListener('click', loadResults);
-  $('#edit-profile').addEventListener('click', openForm);
+  $('#edit-profile').addEventListener('click', () => openForm());
   $('#delete-profile').addEventListener('click', async () => {
     if (!confirm('Delete your profile? Your twin won’t be able to find you anymore.')) return;
     try {

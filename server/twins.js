@@ -16,7 +16,7 @@
 
 import { normalizeName } from './normalize.js';
 import { parsePlace } from './geo.js';
-import { distanceKm } from './gazetteer.js';
+import { distanceKm, levenshtein } from './gazetteer.js';
 
 // Kept for callers/tests: city key + canonical country (or '').
 export function splitPlace(place) {
@@ -41,7 +41,7 @@ function minDistance(a, b) {
 
 function comparePlace(clue, actual) {
   if (!has(clue) || !has(actual)) return null;
-  const a = parsePlace(clue);
+  const a = parsePlace(clue, { cityFirst: true }); // Spotify's "close to <City, Country>"
   const b = parsePlace(actual);
   const d = a.points.length && b.points.length ? minDistance(a.points, b.points) : null;
   if (d !== null && d <= 30) return { status: 'match', bits: 10 };
@@ -82,13 +82,76 @@ function compareJoined(clue, actual) {
   return { status: 'mismatch', bits: -6 };
 }
 
+// One key per artist spelling: "| Prevail" (OCR for "I Prevail"), "$uicideBoy$" =
+// "Suicideboy$", "HUNTR/X" = "Huntrx", "J Balvin" = "JBalvin",
+// "Florence + The Machine" = "Florence and the Machine".
+export function artistKey(name) {
+  const s = String(name ?? '')
+    .replace(/^\s*\|\s+/, 'I ')
+    .replace(/\$/g, 's')
+    .replace(/\+/g, ' and ')
+    .replace(/[\/\\]/g, '');
+  return normalizeName(s).replace(/ /g, '');
+}
+
+// Every results page compares one person with everyone, so the work per pair
+// has to stay tiny: keys are worked out once per artist list (profiles in the
+// in-memory list keep the same objects between requests) and typo checks are
+// remembered per pair of names.
+const listKeys = new WeakMap();
+function artistKeys(list) {
+  let keys = listKeys.get(list);
+  if (!keys) {
+    keys = [...new Set(list.map(artistKey).filter(Boolean))];
+    listKeys.set(list, keys);
+  }
+  return keys;
+}
+
+const typoPairs = new Map(); // name -> Map<other name, one typo apart?>
+let typoPairCount = 0;
+function sameArtist(a, b) { // "Huntrix" = "Huntrx"
+  if (a === b) return true;
+  if (Math.min(a.length, b.length) < 6 || Math.abs(a.length - b.length) > 1) return false;
+  let row = typoPairs.get(a);
+  if (!row) {
+    if (typoPairCount > 200_000) { typoPairs.clear(); typoPairCount = 0; }
+    typoPairs.set(a, (row = new Map()));
+  }
+  let hit = row.get(b);
+  if (hit === undefined) {
+    hit = levenshtein(a, b, 1) <= 1;
+    row.set(b, hit);
+    typoPairCount++;
+  }
+  return hit;
+}
+
 function compareArtists(a, b) {
   if (!a?.length || !b?.length) return null;
-  const sa = new Set(a.map(normalizeName));
-  const overlap = new Set(b.map(normalizeName).filter((x) => sa.has(x))).size;
+  const ka = artistKeys(a);
+  const kb = artistKeys(b);
+  let overlap = 0;
+  for (const x of ka) if (kb.some((y) => sameArtist(x, y))) overlap++;
   if (overlap >= 2) return { status: 'match', bits: 14 };
   if (overlap === 1) return { status: 'close', bits: 5 };
   return { status: 'mismatch', bits: -8 };
+}
+
+// "Hip Hop" = "hip-hop" = "HipHop"; "R&B" = "RnB".
+const genreKeys = new Map();
+function genreKey(g) {
+  let k = genreKeys.get(g);
+  if (k === undefined) {
+    if (genreKeys.size > 10_000) genreKeys.clear();
+    k = normalizeName(g).replace(/\br (and|n) b\b|\brnb\b/g, 'rnb').replace(/ /g, '');
+    genreKeys.set(g, k);
+  }
+  return k;
+}
+function compareGenre(a, b) {
+  if (!has(a) || !has(b)) return null;
+  return genreKey(a) === genreKey(b) ? { status: 'match', bits: 5 } : { status: 'mismatch', bits: -4 };
 }
 
 function comparePercent(a, b) {
@@ -106,18 +169,19 @@ const PERSON_FIELDS = [
 
 const SHARED_FIELDS = [
   ['artists', 'Connecting artists', compareArtists],
-  ['genre', 'Shared top genre', compareExact(5, -4)],
+  ['genre', 'Shared top genre', compareGenre],
   ['topPercent', 'Top % of listeners', comparePercent],
 ];
 
 // Compare from `me`'s point of view. Symmetric in total bits.
-export function compareProfiles(me, other) {
-  const checks = [];
+// `withChecks: false` skips the per-field list (used when scanning everyone).
+export function compareProfiles(me, other, { withChecks = true } = {}) {
+  const checks = withChecks ? [] : null;
   let bits = 0;
   const add = (side, key, label, result) => {
     if (!result) return;
     bits += result.bits;
-    checks.push({ side, field: key, label, status: result.status });
+    if (checks) checks.push({ side, field: key, label, status: result.status });
   };
 
   for (const [key, label, fn] of PERSON_FIELDS) {
@@ -151,14 +215,16 @@ export const MIN_BITS = 6;
 
 export function findCandidates(me, everyone, { limit = 5, always = new Set() } = {}) {
   const N = everyone.length;
-  return everyone
-    .filter((o) => o.id !== me.id)
-    .map((o) => {
-      const { bits, checks } = compareProfiles(me, o);
-      const conf = confidence(bits, N);
-      return { profile: o, bits, confidence: conf, label: labelFor(conf), checks };
-    })
-    .filter((c) => c.bits >= MIN_BITS || always.has(c.profile.id))
-    .sort((a, b) => b.bits - a.bits)
-    .slice(0, Math.max(limit, always.size));
+  // Score everyone cheaply, then build the full check list only for those shown.
+  const kept = [];
+  for (const o of everyone) {
+    if (o.id === me.id) continue;
+    const { bits } = compareProfiles(me, o, { withChecks: false });
+    if (bits >= MIN_BITS || always.has(o.id)) kept.push({ o, bits });
+  }
+  kept.sort((a, b) => b.bits - a.bits);
+  return kept.slice(0, Math.max(limit, always.size)).map(({ o, bits }) => {
+    const conf = confidence(bits, N);
+    return { profile: o, bits, confidence: conf, label: labelFor(conf), checks: compareProfiles(me, o).checks };
+  });
 }
