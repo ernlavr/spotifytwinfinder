@@ -239,6 +239,18 @@ export function createApp(db, env = process.env) {
     });
   });
 
+  // Share-button clicks, counted anonymously (see share_events in db.js).
+  const SHARE_PLATFORMS = new Set(['native', 'tiktok-instagram', 'x', 'threads', 'bluesky', 'facebook', 'whatsapp', 'reddit', 'copy-link']);
+  const SHARE_PLACEMENTS = new Set(['no-match', 'results']);
+  const shareLimiter = rateLimit({ windowMs: 60_000, max: 30 });
+  app.post('/api/share-events', shareLimiter, (req, res) => {
+    const platform = String(req.body?.platform ?? '');
+    const placement = String(req.body?.placement ?? '');
+    if (!SHARE_PLATFORMS.has(platform) || !SHARE_PLACEMENTS.has(placement)) throw new HttpError(400, 'Unknown share button.');
+    db.addShareEvent(platform, placement);
+    res.status(204).end();
+  });
+
   app.post('/api/profiles', writeLimiter, (req, res) => {
     const input = parseProfileInput(req.body);
     const editToken = newToken();

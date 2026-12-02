@@ -466,9 +466,20 @@ function setupSharing() {
   $('#share-native').hidden = !navigator.share;
 }
 
+// Count a share-button click (anonymous: just the button and where it was).
+function logShare(platform) {
+  const placement = $('.share-social')?.classList.contains('in-empty') ? 'no-match' : 'results';
+  const body = JSON.stringify({ platform, placement });
+  try {
+    if (navigator.sendBeacon?.('/api/share-events', new Blob([body], { type: 'application/json' }))) return;
+  } catch { /* fall through */ }
+  fetch('/api/share-events', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {});
+}
+
 async function nativeShare() {
   try {
     await navigator.share({ title: 'Audio Twin Finder', text: SHARE_TEXT, url: location.origin + '/' });
+    logShare('native');
     return true;
   } catch (err) {
     return err?.name === 'AbortError'; // closing the share sheet isn't a failure
@@ -478,6 +489,7 @@ async function nativeShare() {
 // TikTok and Instagram have no "share a link" web address: use the phone's
 // share sheet (which lists them when installed), or copy a ready caption.
 async function shareToApps() {
+  logShare('tiktok-instagram');
   if (navigator.share && matchMedia('(pointer: coarse)').matches && await nativeShare()) return;
   const caption = `${SHARE_TEXT} ${location.origin}/ ${SHARE_TAGS}`;
   const hint = $('#share-hint');
@@ -493,11 +505,13 @@ async function shareToApps() {
 function wire() {
   $('#share-native').addEventListener('click', nativeShare);
   $('#share-tiktok').addEventListener('click', shareToApps);
+  for (const a of document.querySelectorAll('[data-share]')) a.addEventListener('click', () => logShare(a.dataset.share));
   document.addEventListener('click', (e) => {
     if (e.target.closest('[data-go="form"]')) openForm();
     const copy = e.target.closest('[data-copy]');
     if (copy) {
       const input = $(`#${copy.dataset.copy}`);
+      if (copy.dataset.copy === 'share-link') logShare('copy-link');
       navigator.clipboard?.writeText(input.value).catch(() => {});
       input.select();
       copy.textContent = 'Copied!';
