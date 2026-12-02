@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Audio Twin Finder</title>
+  <meta name="description" content="Spotify Wrapped 2026 gave you an audio twin. Upload the screenshots and find out who they really are.">
+  <meta name="theme-color" content="#0d0b14">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='38' cy='50' r='30' fill='%23ff4fa3'/><circle cx='62' cy='50' r='30' fill='%23c6ff3d' fill-opacity='.85'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/js/app.js"></script>
+</head>
+<body>
+  <div class="blobs" aria-hidden="true"><span></span><span></span><span></span></div>
+
+  <header class="topbar">
+    <div class="top-left">
+      <a href="/" class="brand" aria-label="Audio Twin Finder, home"><span class="brand-mark" aria-hidden="true"></span><span class="brand-text">Audio Twin Finder</span></a>
+      <button class="btn btn-primary btn-small" id="top-find" data-go="form">Find my twin</button>
+    </div>
+    <a class="coffee-outline" href="https://buymeacoffee.com/elav" target="_blank" rel="noopener noreferrer">Buy me a coffee</a>
+  </header>
+
+  <main id="app">
+    <!-- Landing -->
+    <section id="view-landing" class="view" hidden>
+      <p class="eyebrow">Wrapped 2026</p>
+      <h1>Spotify gave you an audio twin. <em>Let's find out who they are.</em></h1>
+      <p class="lead">Wrapped tells you where your twin is, their age, star sign and a song they love, but not who they are. If they're here too, we can find them.</p>
+      <ol class="steps">
+        <li><strong>Screenshot</strong> the 3 audio twin screens in your Wrapped.</li>
+        <li><strong>Upload</strong> them. We read them on your phone; the images are never uploaded.</li>
+        <li><strong>Add a few facts about you</strong> so your twin can find you back.</li>
+      </ol>
+      <p class="examples-title">These are the 3 screens to screenshot <span class="opt">(details blurred)</span></p>
+      <div data-examples></div>
+      <div class="notice" id="landing-notice" hidden></div>
+      <div class="actions">
+        <button class="btn btn-primary" data-go="form">Find my twin</button>
+      </div>
+      <p class="source-note">The code is public. <a href="https://github.com/ernlavr/spotifytwinfinder" target="_blank" rel="noopener noreferrer">See the code on GitHub</a>, including exactly what's stored and how matching works.</p>
+      <div data-stats></div>
+    </section>
+
+    <!-- Form -->
+    <section id="view-form" class="view" hidden>
+      <form id="profile-form" novalidate>
+        <h2 id="form-title">1. Your twin's clues</h2>
+
+        <p class="lead small">In your Wrapped, open the audio twin story and screenshot these 3 screens:</p>
+        <div data-examples></div>
+        <label class="dropzone" id="dropzone">
+          <input type="file" id="screens" accept="image/*" multiple>
+          <span class="dz-icon" aria-hidden="true">⇪</span>
+          <span class="dz-title">Upload your audio twin screenshots</span>
+          <span class="dz-sub">"Your audio twin is close to…", "How you're connected" and "From your twin's library". Read on your device, never uploaded.</span>
+        </label>
+        <p class="ocr-status" id="ocr-status" role="status" hidden></p>
+        <div class="found" id="found" hidden></div>
+
+        <details class="clues" id="clue-fields">
+          <summary>Check or type the clues</summary>
+
+          <fieldset>
+            <legend>Your audio twin is close to…</legend>
+            <label>Location <span class="opt">City, Country</span>
+              <input data-path="twin.place" maxlength="80" placeholder="e.g. Aachen, Germany">
+            </label>
+            <div class="row">
+              <label>Age <input data-path="twin.age" type="number" min="13" max="110" inputmode="numeric"></label>
+              <label>Star sign <select data-path="twin.starSign" data-options="signs"></select></label>
+            </div>
+            <div class="row">
+              <label>Usually listens <select data-path="twin.listens" data-options="listens"></select></label>
+              <label>Joined Spotify
+                <span class="inline">
+                  <select data-path="twin.joined.month" data-options="months" aria-label="Month"></select>
+                  <input data-path="twin.joined.year" type="number" min="2006" max="2026" inputmode="numeric" placeholder="Year" aria-label="Year">
+                </span>
+              </label>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>How you're connected</legend>
+            <div class="row">
+              <label>You two hop from… <input data-path="twin.artists.0" maxlength="80" placeholder="Artist"></label>
+              <label>…to <input data-path="twin.artists.1" maxlength="80" placeholder="Artist"></label>
+            </div>
+            <div class="row">
+              <label>Shared top genre <input data-path="twin.genre" maxlength="80" placeholder="e.g. Neo-Psychedelic"></label>
+              <label>Top % of listeners <input data-path="twin.topPercent" type="number" min="0.01" max="100" step="any" inputmode="decimal" placeholder="e.g. 2"></label>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>From your twin's library</legend>
+            <div class="row">
+              <label>Song <input data-path="twin.song.title" maxlength="80"></label>
+              <label>Artist <input data-path="twin.song.artist" maxlength="80"></label>
+            </div>
+            <label class="narrow">Times they played it <input data-path="twin.song.plays" type="number" min="0" inputmode="numeric"></label>
+          </fieldset>
+        </details>
+
+        <h2>2. About you</h2>
+        <p class="lead small">Your twin got the same kind of card about you. These let them recognize you.</p>
+        <fieldset>
+          <label>Your nearest city <span class="opt">as Spotify would say it: City, Country</span>
+            <input data-path="self.place" maxlength="80" required placeholder="e.g. Copenhagen, Denmark" autocomplete="off">
+          </label>
+          <div class="row">
+            <label>Your age <input data-path="self.age" type="number" min="13" max="110" required inputmode="numeric"></label>
+            <label>Your star sign <select data-path="self.starSign" data-options="signs" required></select></label>
+          </div>
+          <div class="row">
+            <label>When do you usually listen? <span class="opt">optional</span> <select data-path="self.listens" data-options="listens"></select></label>
+            <label>When did you join Spotify? <span class="opt">optional</span>
+              <span class="inline">
+                <select data-path="self.joined.month" data-options="months" aria-label="Month"></select>
+                <input data-path="self.joined.year" type="number" min="2006" max="2026" inputmode="numeric" placeholder="Year" aria-label="Year">
+              </span>
+            </label>
+          </div>
+          <details class="hint">
+            <summary>Where do I find when I joined Spotify?</summary>
+            <p>Spotify doesn't show it in the app, but you can work it out:</p>
+            <ul>
+              <li><strong>Quickest:</strong> search your email for <em>"Welcome to Spotify"</em>, or sort Spotify's emails oldest first.</li>
+              <li><strong>Started with a Premium trial?</strong> The date is on your <a href="https://www.spotify.com/account/subscription/receipt/" target="_blank" rel="noopener noreferrer">receipts page</a>.</li>
+              <li><strong>Exact date:</strong> request your account data under <a href="https://www.spotify.com/account/privacy/" target="_blank" rel="noopener noreferrer">Account → Privacy</a>. It arrives by email within a few days and includes when your account was created.</li>
+            </ul>
+            <p>Not sure? Leave it blank. A wrong year counts against a match; a blank doesn't.</p>
+          </details>
+        </fieldset>
+
+        <fieldset>
+          <label>Your name <span class="opt">only shown once you both confirm</span>
+            <input data-path="displayName" maxlength="40" required autocomplete="nickname" placeholder="e.g. Maja">
+          </label>
+          <label>How can your twin reach you? <span class="opt">only shown once you both confirm</span>
+            <input data-path="contact" maxlength="100" placeholder="e.g. @maja on Instagram">
+          </label>
+        </fieldset>
+
+        <p class="error" id="form-error" role="alert" hidden></p>
+        <div class="actions">
+          <button type="submit" class="btn btn-primary" id="submit-btn">Find my twin</button>
+          <button type="button" class="btn btn-ghost" id="cancel-edit" hidden>Cancel</button>
+        </div>
+        <p class="fine">We store only what's in this form, never your screenshots. Delete it any time; inactive profiles are deleted automatically.</p>
+      </form>
+    </section>
+
+    <!-- Results -->
+    <section id="view-results" class="view" hidden>
+      <div id="results"></div>
+
+      <div data-stats></div>
+
+      <div class="share">
+        <p>Your twin has to be here too. Share it:</p>
+        <div class="inline">
+          <input id="share-link" readonly>
+          <button class="btn btn-small" data-copy="share-link">Copy</button>
+        </div>
+      </div>
+      <div class="share">
+        <p>Your private link <span class="opt">open it on another device to check back. Keep it secret.</span></p>
+        <div class="inline">
+          <input id="private-link" readonly>
+          <button class="btn btn-small" data-copy="private-link">Copy</button>
+        </div>
+      </div>
+
+      <p class="coffee-note">Enjoying this? It's a free hobby project. <a href="https://buymeacoffee.com/elav" target="_blank" rel="noopener noreferrer">Buy me a coffee ☕</a> to help keep it running.</p>
+
+      <div class="actions">
+        <button class="btn btn-ghost" id="refresh">Refresh</button>
+        <button class="btn btn-ghost" id="edit-profile">Edit my answers</button>
+        <button class="btn btn-danger" id="delete-profile">Delete my profile</button>
+      </div>
+    </section>
+  </main>
+
+  <template id="stats-tpl">
+    <section class="stats" hidden>
+      <h3 class="section-title">Where people are searching</h3>
+      <div class="kpis">
+        <div class="kpi kpi-matches"><span class="kpi-value" data-stat="found">0</span><span class="kpi-label" data-stat="found-label">twin matches made</span></div>
+        <div class="kpi"><span class="kpi-value" data-stat="total">0</span><span class="kpi-label" data-stat="total-label">people searching</span></div>
+      </div>
+      <div class="meter-lists">
+        <div>
+          <h4>By continent</h4>
+          <ul class="meters" data-stat="continents"></ul>
+        </div>
+        <div>
+          <h4>By country</h4>
+          <ul class="meters" data-stat="countries"></ul>
+        </div>
+      </div>
+      <p class="fine" data-stat="note"></p>
+    </section>
+  </template>
+
+  <template id="examples-tpl">
+    <div class="examples" role="list" aria-label="The three Wrapped screens to screenshot">
+      <a class="example" role="listitem" href="/img/example-profile.webp" target="_blank" rel="noopener">
+        <img src="/img/example-profile.webp" width="440" height="899" loading="lazy" alt="Example: the 'Your audio twin is close to' screen with location, age, star sign, listening time and join date">
+        <span>1 · “Close to…”</span>
+      </a>
+      <a class="example" role="listitem" href="/img/example-connection.webp" target="_blank" rel="noopener">
+        <img src="/img/example-connection.webp" width="440" height="899" loading="lazy" alt="Example: the 'How you're connected' screen with two artists, top percent and shared genre">
+        <span>2 · “How you’re connected”</span>
+      </a>
+      <a class="example" role="listitem" href="/img/example-song.webp" target="_blank" rel="noopener">
+        <img src="/img/example-song.webp" width="440" height="899" loading="lazy" alt="Example: the 'From your twin's library' screen with a song and play count">
+        <span>3 · “From your twin’s library”</span>
+      </a>
+    </div>
+  </template>
+
+  <footer class="footer">
+    <a class="coffee" href="https://buymeacoffee.com/elav" target="_blank" rel="noopener noreferrer">☕ Buy me a coffee</a>
+    <p><a class="footer-link" href="https://github.com/ernlavr/spotifytwinfinder" target="_blank" rel="noopener noreferrer">Source code on GitHub</a> · <a class="footer-link" href="https://www.geonames.org/" target="_blank" rel="noopener noreferrer">City data: GeoNames</a> (CC BY 4.0)</p>
+    <p>Not affiliated with or endorsed by Spotify. "Spotify" and "Wrapped" are trademarks of Spotify AB.</p>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,7 @@
+node_modules
+data/*
+!data/cities.tsv.gz
+.git
+.env
+test
+*.db*
