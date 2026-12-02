@@ -241,15 +241,31 @@ export function createApp(db, env = process.env) {
 
   // Candidates for "who is my twin". Names and contact details stay hidden
   // until both people have said "that's my twin".
+  // Comparing against everyone is the costliest thing the server does, and people
+  // reload their results a lot. Reuse a person's list for a minute unless their
+  // own clues or twin requests changed; new signups show up at the next refresh.
+  const matchCache = new Map();
+  const MATCH_TTL = 60_000;
+  const cachedCandidates = (me, always) => {
+    const key = `${JSON.stringify([me.self, me.twin])}|${[...always].sort().join(',')}`;
+    const now = Date.now();
+    const hit = matchCache.get(me.id);
+    if (hit && hit.key === key && now - hit.at < MATCH_TTL) return hit;
+    if (matchCache.size > 5000) for (const [id, v] of matchCache) if (now - v.at >= MATCH_TTL) matchCache.delete(id);
+    const everyone = db.allProfiles();
+    const entry = { key, at: now, poolSize: everyone.length, candidates: findCandidates(me, everyone, { limit: 5, always }) };
+    matchCache.set(me.id, entry);
+    return entry;
+  };
+
   app.get('/api/profiles/:id/matches', readLimiter, (req, res) => {
     const me = requireOwner(req);
     const asked = db.requestsFrom(me.id);
     const askedMe = db.requestsTo(me.id);
-    const everyone = db.allProfiles();
-    const candidates = findCandidates(me, everyone, { limit: 5, always: new Set([...asked, ...askedMe]) });
+    const { poolSize, candidates } = cachedCandidates(me, new Set([...asked, ...askedMe]));
 
     res.json({
-      poolSize: everyone.length,
+      poolSize,
       // Things in my own input that may stop my twin from matching (only I see these).
       warnings: checkProfile(me),
       candidates: candidates.map((c) => {

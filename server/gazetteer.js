@@ -12,9 +12,12 @@ const DATA = new URL('../data/cities.tsv.gz', import.meta.url);
 // Compact storage: one slot per city in typed arrays, names map to slot numbers.
 let lat, lon, pop, cc, admin, names;
 let index = null; // Map<key, slot | slot[]> sorted by population (one city = plain number)
-let byCountry = null; // Map<cc, string[] keys> for fuzzy lookups
-let bigKeys = []; // cities with 50k+ people: typo lookups when no country is known
-let mediumKeys = []; // cities with 15k+ people: cut-off names when no country is known
+// Key lists for the inexact lookups, with each key's space-less form worked out
+// once here rather than on every lookup: { keys: string[], sq: string[] }.
+let byCountry = null; // per country code
+let bigKeys = { keys: [], sq: [] }; // cities with 50k+ people: typo lookups when no country is known
+let mediumKeys = { keys: [], sq: [] }; // cities with 15k+ people: cut-off names when no country is known
+const keyList = (keys) => ({ keys, sq: keys.map((k) => (k.includes(' ') ? k.replace(/ /g, '') : k)) });
 
 export function initGazetteer(keyFn) {
   index = new Map();
@@ -65,10 +68,10 @@ export function initGazetteer(keyFn) {
     add(alt, i);
   }
   for (const list of index.values()) if (typeof list !== 'number') list.sort((x, y) => pop[y] - pop[x]);
-  for (const [c, keys] of country) byCountry.set(c, [...keys]);
+  for (const [c, keys] of country) byCountry.set(c, keyList([...keys]));
   const topPop = (v) => pop[typeof v === 'number' ? v : v[0]];
-  bigKeys = [...index].filter(([, v]) => topPop(v) >= 50_000).map(([k]) => k);
-  mediumKeys = [...index].filter(([, v]) => topPop(v) >= 15_000).map(([k]) => k);
+  bigKeys = keyList([...index].filter(([, v]) => topPop(v) >= 50_000).map(([k]) => k));
+  mediumKeys = keyList([...index].filter(([, v]) => topPop(v) >= 15_000).map(([k]) => k));
 }
 
 const slots = (k) => {
@@ -127,21 +130,27 @@ export function lookupCity(key, { cc = null, admin = null, exact = false } = {})
   if (hits.length || exact) return hits;
 
   const sq = squash(key);
-  const prefixKeys = cc ? byCountry.get(cc) ?? [] : mediumKeys;
+  const none = { keys: [], sq: [] };
+  const prefixList = cc ? byCountry.get(cc) ?? none : mediumKeys;
   const minPrefix = cc ? 4 : 7;
+  const withSpace = key + ' ';
   let found = [];
-  for (const k of prefixKeys) {
-    if (squash(k) === sq) found.push(k);
-    else if (sq.length >= minPrefix && (k.startsWith(key + ' ') || (sq.length >= 7 && squash(k).startsWith(sq)))) found.push(k);
+  for (let i = 0; i < prefixList.keys.length; i++) {
+    const k = prefixList.keys[i];
+    const ks = prefixList.sq[i];
+    if (ks === sq) found.push(k);
+    else if (sq.length >= minPrefix && (k.startsWith(withSpace) || (sq.length >= 7 && ks.startsWith(sq)))) found.push(k);
   }
   if (!found.length) {
     const max = maxTypos(sq.length);
     if (max) {
-      const typoKeys = cc ? byCountry.get(cc) ?? [] : bigKeys;
+      const typoList = cc ? byCountry.get(cc) ?? none : bigKeys;
       let best = max + 1;
-      for (const k of typoKeys) {
-        const d = levenshtein(squash(k), sq, max);
-        if (d < best) { best = d; found = [k]; } else if (d === best && d <= max) found.push(k);
+      for (let i = 0; i < typoList.sq.length; i++) {
+        const ks = typoList.sq[i];
+        if (Math.abs(ks.length - sq.length) > max) continue;
+        const d = levenshtein(ks, sq, max);
+        if (d < best) { best = d; found = [typoList.keys[i]]; } else if (d === best && d <= max) found.push(typoList.keys[i]);
       }
       if (best > max) found = [];
     }
