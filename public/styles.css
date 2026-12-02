@@ -240,11 +240,28 @@ details.hint a { color: var(--lime); }
 
 .stats { background: rgba(26, 23, 38, .9); border-radius: var(--radius); padding: 4px 20px 16px; margin: 28px 0; }
 .stats .section-title { margin-top: 18px; }
-.kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .kpi { background: var(--surface-2); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; }
 .kpi-value { font-size: clamp(2rem, 7vw, 2.8rem); font-weight: 700; line-height: 1.05; letter-spacing: -.03em; }
 .kpi-label { color: var(--muted); font-size: .85rem; }
 .kpi-matches .kpi-value { color: var(--lime); }
+.kpi-possible .kpi-value { color: var(--orange); }
+.kpi-sub { color: var(--muted); font-size: .85rem; margin: 10px 0 0; }
+
+.taste { background: rgba(26, 23, 38, .9); border-radius: var(--radius); padding: 20px; margin: 18px 0; }
+.taste h3 { margin: 0 0 6px; font-size: 1.3rem; }
+.taste-lead { margin: 6px 0 14px; }
+.taste-list { list-style: none; margin: 10px 0 4px; padding: 0; }
+.taste-person { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--surface-2); }
+.taste-person:first-child { border-top: 0; }
+.tp-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tp-why { color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
+.tp-contact { color: var(--lime); font-weight: 700; overflow-wrap: anywhere; }
+.tp-badge { align-self: flex-start; font-size: .75rem; font-weight: 700; color: #111; background: var(--pink); border-radius: 999px; padding: 2px 8px; margin-top: 2px; }
+.tp-done { color: var(--lime); font-weight: 700; white-space: nowrap; }
+.tp-wait { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.taste-person > .btn { flex-shrink: 0; }
+.linklike { background: none; border: 0; padding: 0; font: inherit; color: var(--text); text-decoration: underline; cursor: pointer; }
 #view-landing .stats { margin-top: 40px; }
 .meter-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px 28px; margin-top: 18px; }
 .meter-lists h4 { margin: 0 0 8px; font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
@@ -274,6 +291,10 @@ details.hint a { color: var(--lime); }
 
 @media (max-width: 600px) {
   .row { grid-template-columns: 1fr; }
+  .kpis { gap: 8px; }
+  .kpi { padding: 12px 10px; }
+  .kpi-value { font-size: clamp(1.35rem, 6.6vw, 2.8rem); }
+  .kpi-label { font-size: .78rem; }
   .or { display: block; text-align: center; color: var(--muted); }
   fieldset { padding: 16px; }
   .narrow { max-width: none; }

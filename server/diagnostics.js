@@ -4,6 +4,7 @@
 
 import { compareProfiles, MIN_BITS } from './twins.js';
 import { parsePlace } from './geo.js';
+import { buildTasteIndex, countPossibleMatches } from './taste.js';
 
 const TWIN_FIELDS = ['place', 'age', 'starSign', 'joined', 'listens', 'artists', 'genre', 'topPercent', 'song'];
 const SELF_FIELDS = ['place', 'age', 'starSign', 'joined', 'listens'];
@@ -94,5 +95,18 @@ export function computeDiagnostics(db, { sampleSize = Infinity } = {}) {
     mutualBestStrongPairs: mutualBestStrong,
     twinRequests: { total: requests, confirmedPairs: db.countMutualPairs() },
     shares: db.shareStats(),
+    musicFriends: {
+      open: db.tasteOpenIds().size,
+      requests: db.countFriendRequests(),
+      connectedPairs: db.countFriendPairs(),
+      ...(() => {
+        const index = buildTasteIndex(db.allProfiles());
+        const twins = db.twinPairs();
+        return {
+          possibleMatches: countPossibleMatches(index, twins), // both artists, or one + same genre
+          shareBothArtists: countPossibleMatches(index, twins, { bothArtists: true }),
+        };
+      })(),
+    },
   };
 }

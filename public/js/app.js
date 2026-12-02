@@ -310,6 +310,85 @@ async function respond(id, yes) {
   loadResults();
 }
 
+// ---------- people with your music taste ----------
+function tastePerson(p) {
+  const why = p.artists.length
+    ? `Both into ${p.artists.join(' & ')}${p.genre ? ` · ${p.genre}` : ''}`
+    : 'You’re in touch';
+  let action;
+  if (p.connected) action = el('span', { className: 'tp-done', textContent: 'Connected ✓' });
+  else if (p.iAsked) {
+    action = el('span', { className: 'tp-wait' }, [
+      el('span', { className: 'muted', textContent: 'Waiting…' }),
+      el('button', { className: 'btn btn-ghost btn-small', textContent: 'Undo', onclick: () => befriend(p.id, false) }),
+    ]);
+  } else {
+    action = el('button', { className: 'btn btn-primary btn-small', textContent: p.theyAsked ? 'Accept' : 'Connect', onclick: () => befriend(p.id, true) });
+  }
+  return el('li', { className: `taste-person${p.connected ? ' connected' : ''}` }, [
+    el('div', { className: 'tp-main' }, [
+      el('strong', { textContent: p.displayName }),
+      el('span', { className: 'tp-why', textContent: why }),
+      p.theyAsked && !p.connected ? el('span', { className: 'tp-badge', textContent: 'Wants to connect' }) : null,
+      p.connected ? el('span', { className: 'tp-contact', textContent: p.contact || 'They didn’t leave contact details.' }) : null,
+    ]),
+    action,
+  ]);
+}
+
+function tasteCard(t) {
+  if (!t) return null;
+  const card = el('section', { className: 'taste' }, [el('h3', { textContent: 'People with your music taste' })]);
+  if (!t.hasTaste) {
+    card.append(
+      el('p', { className: 'muted', textContent: 'Add the two connecting artists from your Wrapped to meet people who listen to the same music.' }),
+      el('button', { className: 'btn btn-small', textContent: 'Add artists', onclick: () => openForm('twin.artists.0') }),
+    );
+    return card;
+  }
+  if (!t.open) {
+    const n = t.available;
+    card.append(
+      el('p', { className: 'taste-lead', textContent: n
+        ? `${n} ${n === 1 ? 'person who shares your artists is' : 'people who share your artists are'} open to meeting music friends.`
+        : 'Meet people who share your connecting artists. Nobody with your taste has turned this on yet, so be the first.' }),
+      el('button', { className: 'btn btn-primary', textContent: 'Show me people with my taste', onclick: () => setTaste(true) }),
+      el('p', { className: 'fine', textContent: 'They’ll see you too, but only your name and the artists you share. Contact details only show once you both press Connect. Turn it off any time.' }),
+    );
+    return card;
+  }
+  card.append(t.people.length
+    ? el('ul', { className: 'taste-list' }, t.people.map(tastePerson))
+    : el('p', { className: 'muted', textContent: 'Nobody with your taste has turned this on yet. They’ll show up here as they join.' }));
+  card.append(el('p', { className: 'fine' }, [
+    'People with your taste can see your name and shared artists. ',
+    el('button', { className: 'linklike', textContent: 'Turn off', onclick: () => {
+      if (confirm('Stop showing people with your taste? This also removes your music-friend connections.')) setTaste(false);
+    } }),
+  ]));
+  return card;
+}
+
+async function setTaste(open) {
+  try {
+    await api(`/api/profiles/${session().id}/taste`, { method: 'PUT', body: { open }, auth: true });
+  } catch (err) {
+    alert(err.message);
+  }
+  loadResults({ keepScroll: true });
+}
+
+async function befriend(id, yes) {
+  const s = session();
+  try {
+    if (yes) await api(`/api/profiles/${s.id}/friends`, { method: 'POST', body: { to: id }, auth: true });
+    else await api(`/api/profiles/${s.id}/friends/${encodeURIComponent(id)}`, { method: 'DELETE', auth: true });
+  } catch (err) {
+    alert(err.message);
+  }
+  loadResults({ keepScroll: true });
+}
+
 // The share block normally sits below the results; with no match yet it moves
 // into the "isn't here yet" card, right where people are looking.
 let shareBlock = null;
@@ -322,11 +401,26 @@ function placeShare(card) {
   shareBlock.classList.toggle('in-empty', Boolean(card));
 }
 
-async function loadResults() {
+// Share heading: "your twin has to be here too" only makes sense without a match.
+const SHARE_COPY = {
+  none: ['Your twin has to be here too. Share it:', true],
+  likely: ['Found a likely twin? Help your friends find theirs:', false],
+  confirmed: ['You found your twin! Share it so your friends can find theirs:', false],
+};
+function setShareCopy(state) {
+  const [title, showWhy] = SHARE_COPY[state];
+  $('.share-title').textContent = title;
+  $('.share-why').hidden = !showWhy;
+}
+
+async function loadResults({ keepScroll = false } = {}) {
   placeShare(null); // back home before the results area is cleared
   const box = $('#results');
-  box.replaceChildren(el('p', { className: 'lead', textContent: 'Looking for your twin…' }));
+  const y = window.scrollY;
+  if (keepScroll) box.style.minHeight = `${box.offsetHeight}px`; // no jump while reloading
+  else box.replaceChildren(el('p', { className: 'lead', textContent: 'Looking for your twin…' }));
   show('results');
+  if (keepScroll) window.scrollTo({ top: y });
   const s = session();
   setupSharing();
   $('#private-link').value = `${location.origin}/#k=${s.id}.${s.token}`;
@@ -351,19 +445,25 @@ async function loadResults() {
       box.append(card);
       placeShare(card);
       if (check && urgent) box.append(check);
+      setShareCopy('none');
     } else {
       const confirmed = candidates.filter((c) => c.confirmed);
       const pending = candidates.filter((c) => !c.confirmed);
       confirmed.forEach((c, i) => box.append(candidateCard(c, i)));
       if (confirmed.length && pending.length) box.append(el('h3', { className: 'section-title', textContent: 'Other candidates' }));
       pending.forEach((c, i) => box.append(candidateCard(c, i)));
+      setShareCopy(confirmed.length ? 'confirmed' : 'likely');
     }
+    const taste = tasteCard(data.taste);
+    if (taste) box.append(taste);
     if (check && !urgent) box.append(check);
+    box.style.minHeight = '';
   } catch (err) {
     if (err.status === 403 || err.status === 404) {
       store.clear();
       return showLanding('Your profile was not found. It may have been deleted.');
     }
+    box.style.minHeight = '';
     box.replaceChildren(el('p', { className: 'error', textContent: err.message }));
   }
 }
@@ -391,11 +491,17 @@ async function loadStats() {
       const part = (name) => $(`[data-stat="${name}"]`, panel);
       part('found').textContent = s.twinsFound.toLocaleString();
       part('found-label').textContent = s.twinsFound === 1 ? 'twin match made' : 'twin matches made';
+      const possible = s.possibleMatches ?? 0;
+      part('possible').textContent = possible.toLocaleString();
+      part('possible-label').textContent = possible === 1 ? 'possible match' : 'possible matches';
+      const mf = s.musicFriends ?? { open: 0, connected: 0 };
+      part('friends').hidden = !mf.open;
+      part('friends').textContent = `🎧 ${mf.connected.toLocaleString()} music ${mf.connected === 1 ? 'friend' : 'friends'} connected · ${mf.open.toLocaleString()} open to meeting people with their taste`;
       part('total').textContent = s.total.toLocaleString();
       part('total-label').textContent = s.total === 1 ? 'person searching' : 'people searching';
       meterRows(s.continents, part('continents'), s.total);
       meterRows(s.countries, part('countries'), s.total);
-      part('note').textContent = `A match is two people who both confirmed they're each other's twin. Regions come from the "nearest city" people entered; countries with fewer than ${s.minCount} people are grouped under "Other countries". Updates every minute.`;
+      part('note').textContent = `A match is two people who both confirmed they're each other's twin. Possible matches are people who share both connecting artists, or one artist and their top genre, with someone here who isn't their twin. Regions come from the "nearest city" people entered; countries with fewer than ${s.minCount} people are grouped under "Other countries". Updates every minute.`;
       panel.hidden = s.total === 0;
     }
   } catch {

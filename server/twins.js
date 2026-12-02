@@ -99,7 +99,7 @@ export function artistKey(name) {
 // in-memory list keep the same objects between requests) and typo checks are
 // remembered per pair of names.
 const listKeys = new WeakMap();
-function artistKeys(list) {
+export function artistKeys(list) {
   let keys = listKeys.get(list);
   if (!keys) {
     keys = [...new Set(list.map(artistKey).filter(Boolean))];
@@ -110,7 +110,7 @@ function artistKeys(list) {
 
 const typoPairs = new Map(); // name -> Map<other name, one typo apart?>
 let typoPairCount = 0;
-function sameArtist(a, b) { // "Huntrix" = "Huntrx"
+export function sameArtist(a, b) { // "Huntrix" = "Huntrx"
   if (a === b) return true;
   if (Math.min(a.length, b.length) < 6 || Math.abs(a.length - b.length) > 1) return false;
   let row = typoPairs.get(a);
@@ -140,7 +140,7 @@ function compareArtists(a, b) {
 
 // "Hip Hop" = "hip-hop" = "HipHop"; "R&B" = "RnB".
 const genreKeys = new Map();
-function genreKey(g) {
+export function genreKey(g) {
   let k = genreKeys.get(g);
   if (k === undefined) {
     if (genreKeys.size > 10_000) genreKeys.clear();

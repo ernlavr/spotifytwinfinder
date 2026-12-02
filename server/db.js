@@ -39,6 +39,22 @@ export function openDatabase(file = DB_PATH) {
       placement   TEXT NOT NULL,   -- no-match (in the "isn't here yet" card) or results
       created_at  TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    -- People who chose to see, and be seen by, others with similar music taste.
+    CREATE TABLE IF NOT EXISTS taste_open (
+      profile_id  TEXT PRIMARY KEY REFERENCES twin_profiles(id) ON DELETE CASCADE,
+      created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    -- "Connect" between music friends. Two rows in opposite directions = connected.
+    -- Kept apart from twin_requests so the twin counter only counts twins.
+    CREATE TABLE IF NOT EXISTS friend_requests (
+      from_id     TEXT NOT NULL REFERENCES twin_profiles(id) ON DELETE CASCADE,
+      to_id       TEXT NOT NULL REFERENCES twin_profiles(id) ON DELETE CASCADE,
+      created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (from_id, to_id)
+    );
+    CREATE INDEX IF NOT EXISTS friend_requests_to ON friend_requests(to_id);
   `);
 
   const stmt = {
@@ -61,6 +77,24 @@ export function openDatabase(file = DB_PATH) {
     requestsFrom: db.prepare('SELECT to_id FROM twin_requests WHERE from_id = ?'),
     requestsTo: db.prepare('SELECT from_id FROM twin_requests WHERE to_id = ?'),
     addShare: db.prepare('INSERT INTO share_events (platform, placement) VALUES (?, ?)'),
+    twinPairList: db.prepare(`
+      SELECT a.from_id AS a, a.to_id AS b FROM twin_requests a
+      JOIN twin_requests b ON a.from_id = b.to_id AND a.to_id = b.from_id
+    `),
+    tasteOpenAll: db.prepare('SELECT profile_id FROM taste_open'),
+    tasteOn: db.prepare('INSERT OR IGNORE INTO taste_open (profile_id) VALUES (?)'),
+    tasteOff: db.prepare('DELETE FROM taste_open WHERE profile_id = ?'),
+    addFriend: db.prepare('INSERT OR IGNORE INTO friend_requests (from_id, to_id) VALUES (?, ?)'),
+    removeFriend: db.prepare('DELETE FROM friend_requests WHERE from_id = ? AND to_id = ?'),
+    removeAllFriends: db.prepare('DELETE FROM friend_requests WHERE from_id = @id OR to_id = @id'),
+    friendsFrom: db.prepare('SELECT to_id FROM friend_requests WHERE from_id = ?'),
+    friendsTo: db.prepare('SELECT from_id FROM friend_requests WHERE to_id = ?'),
+    friendRequestCount: db.prepare('SELECT COUNT(*) AS n FROM friend_requests'),
+    friendPairs: db.prepare(`
+      SELECT COUNT(*) AS n FROM friend_requests a
+      JOIN friend_requests b ON a.from_id = b.to_id AND a.to_id = b.from_id
+      WHERE a.from_id < a.to_id
+    `),
     mutualPairs: db.prepare(`
       SELECT COUNT(*) AS n FROM twin_requests a
       JOIN twin_requests b ON a.from_id = b.to_id AND a.to_id = b.from_id
@@ -92,8 +126,10 @@ export function openDatabase(file = DB_PATH) {
   // Every results page scans everyone, so keep the parsed list in memory and
   // reread it only after a write. Callers must not modify the returned objects.
   let everyone = null;
+  let tasteOpen = null; // Set of ids; deleting a profile removes its row too
   const changed = (result) => {
     everyone = null;
+    tasteOpen = null;
     return result;
   };
 
@@ -112,6 +148,27 @@ export function openDatabase(file = DB_PATH) {
     requestsFrom: (id) => new Set(stmt.requestsFrom.all(id).map((r) => r.to_id)),
     requestsTo: (id) => new Set(stmt.requestsTo.all(id).map((r) => r.from_id)),
     countMutualPairs: () => stmt.mutualPairs.get().n,
+    twinPairs: () => {
+      const out = new Set();
+      for (const r of stmt.twinPairList.all()) out.add(`${r.a}|${r.b}`);
+      return out;
+    },
+    tasteOpenIds: () => (tasteOpen ??= new Set(stmt.tasteOpenAll.all().map((r) => r.profile_id))),
+    // Turning it off also drops the person's music-friend requests and connections.
+    setTasteOpen: db.transaction((id, open) => {
+      tasteOpen = null;
+      if (open) stmt.tasteOn.run(id);
+      else {
+        stmt.tasteOff.run(id);
+        stmt.removeAllFriends.run({ id });
+      }
+    }),
+    addFriend: (from, to) => stmt.addFriend.run(from, to),
+    removeFriend: (from, to) => stmt.removeFriend.run(from, to),
+    friendsFrom: (id) => new Set(stmt.friendsFrom.all(id).map((r) => r.to_id)),
+    friendsTo: (id) => new Set(stmt.friendsTo.all(id).map((r) => r.from_id)),
+    countFriendRequests: () => stmt.friendRequestCount.get().n,
+    countFriendPairs: () => stmt.friendPairs.get().n,
     addShareEvent: (platform, placement) => stmt.addShare.run(platform, placement),
     shareStats: () => ({
       total: db.prepare('SELECT COUNT(*) AS n FROM share_events').get().n,
