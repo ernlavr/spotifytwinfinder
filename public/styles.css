@@ -47,21 +47,25 @@ body {
 .brand-mark::before { left: 0; background: var(--pink); }
 .brand-mark::after { right: 0; background: var(--lime); mix-blend-mode: screen; }
 .brand { white-space: nowrap; min-width: 0; }
-.top-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.top-actions .btn-small { padding: 8px 14px; }
-.coffee-top { padding: 7px 12px; }
-@media (max-width: 520px) {
-  .topbar { padding: 14px 16px; gap: 8px; }
-  .coffee-text { display: none; }          /* just the cup on phones */
-  .coffee-top { padding: 7px 10px; }
-}
 .brand-mark { flex-shrink: 0; }
-@media (max-width: 400px) {
-  .brand { font-size: .92rem; gap: 8px; }
-  .top-actions { gap: 6px; }
+.top-left { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.top-left .btn-small { padding: 8px 14px; flex-shrink: 0; }
+/* Text-only button with an outline, no fill */
+.coffee-outline, .coffee-outline:visited {
+  flex-shrink: 0; white-space: nowrap; padding: 7px 14px; border-radius: 999px;
+  color: var(--text); font-weight: 700; font-size: .85rem; text-decoration: none;
+  box-shadow: inset 0 0 0 2px #ffdd00; background: transparent; transition: background .12s ease;
 }
-@media (max-width: 369px) {
-  .brand-text { display: none; }          /* smallest phones: logo only */
+.coffee-outline:hover { background: rgba(255, 221, 0, .12); }
+@media (max-width: 560px) {
+  .topbar { padding: 14px 16px; gap: 8px; }
+  .top-left { gap: 10px; }
+  .brand-text { display: none; }          /* phones: logo + both buttons fit in one row */
+  .coffee-outline { padding: 7px 12px; font-size: .8rem; }
+}
+@media (max-width: 340px) {
+  .top-left .btn-small { padding: 7px 11px; font-size: .82rem; }
+  .coffee-outline { padding: 6px 10px; font-size: .75rem; }
 }
 
 
