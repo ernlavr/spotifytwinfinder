@@ -443,6 +443,9 @@ function init() {
   else showLanding();
 }
 
+// Example screenshots (one template, shown on the landing page and the form)
+for (const slot of $$('[data-examples]')) slot.replaceWith($('#examples-tpl').content.cloneNode(true));
+
 fillSelects();
 wire();
 init();

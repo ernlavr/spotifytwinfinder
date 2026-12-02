@@ -129,6 +129,13 @@ select:focus { border-color: var(--pink); outline: none; }
 .steps li::marker { color: var(--pink); font-weight: 700; }
 .steps strong { color: var(--text); }
 
+.examples-title { margin: 20px 0 0; font-weight: 700; }
+.examples { display: grid; grid-template-columns: repeat(3, minmax(0, 150px)); gap: 12px; margin: 12px 0 8px; }
+.example { display: flex; flex-direction: column; gap: 6px; color: var(--muted); text-decoration: none; font-size: .78rem; line-height: 1.25; }
+.example img { width: 100%; height: auto; border-radius: 12px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .08), 0 8px 24px rgba(0, 0, 0, .35); transition: transform .15s ease; }
+.example:hover img { transform: translateY(-2px); }
+.example:hover span { color: var(--text); }
+
 .dropzone {
   display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; cursor: pointer;
   padding: 32px 20px; margin: 16px 0; border-radius: var(--radius);

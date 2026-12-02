@@ -31,6 +31,8 @@
         <li><strong>Upload</strong> them. We read them on your phone; the images are never uploaded.</li>
         <li><strong>Add a few facts about you</strong> so your twin can find you back.</li>
       </ol>
+      <p class="examples-title">These are the 3 screens to screenshot <span class="opt">(details blurred)</span></p>
+      <div data-examples></div>
       <div class="notice" id="landing-notice" hidden></div>
       <div class="actions">
         <button class="btn btn-primary" data-go="form">Find my twin</button>
@@ -43,6 +45,8 @@
       <form id="profile-form" novalidate>
         <h2 id="form-title">1. Your twin's clues</h2>
 
+        <p class="lead small">In your Wrapped, open the audio twin story and screenshot these 3 screens:</p>
+        <div data-examples></div>
         <label class="dropzone" id="dropzone">
           <input type="file" id="screens" accept="image/*" multiple>
           <span class="dz-icon" aria-hidden="true">⇪</span>
@@ -193,6 +197,23 @@
       </div>
     </section>
   </main>
+
+  <template id="examples-tpl">
+    <div class="examples" role="list" aria-label="The three Wrapped screens to screenshot">
+      <a class="example" role="listitem" href="/img/example-profile.webp" target="_blank" rel="noopener">
+        <img src="/img/example-profile.webp" width="440" height="899" loading="lazy" alt="Example: the 'Your audio twin is close to' screen with location, age, star sign, listening time and join date">
+        <span>1 · “Close to…”</span>
+      </a>
+      <a class="example" role="listitem" href="/img/example-connection.webp" target="_blank" rel="noopener">
+        <img src="/img/example-connection.webp" width="440" height="899" loading="lazy" alt="Example: the 'How you're connected' screen with two artists, top percent and shared genre">
+        <span>2 · “How you’re connected”</span>
+      </a>
+      <a class="example" role="listitem" href="/img/example-song.webp" target="_blank" rel="noopener">
+        <img src="/img/example-song.webp" width="440" height="899" loading="lazy" alt="Example: the 'From your twin's library' screen with a song and play count">
+        <span>3 · “From your twin’s library”</span>
+      </a>
+    </div>
+  </template>
 
   <footer class="footer">
     <a class="coffee" href="https://buymeacoffee.com/elav" target="_blank" rel="noopener noreferrer">☕ Buy me a coffee</a>
