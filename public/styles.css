@@ -183,6 +183,24 @@ details.hint strong { color: var(--text); }
 details.hint a { color: var(--lime); }
 .share .opt { font-weight: 400; }
 
+.stats { background: rgba(26, 23, 38, .9); border-radius: var(--radius); padding: 4px 20px 16px; margin: 28px 0; }
+.stats .section-title { margin-top: 18px; }
+.kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.kpi { background: var(--surface-2); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; }
+.kpi-value { font-size: clamp(2rem, 7vw, 2.8rem); font-weight: 700; line-height: 1.05; letter-spacing: -.03em; }
+.kpi-label { color: var(--muted); font-size: .85rem; }
+.meter-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px 28px; margin-top: 18px; }
+.meter-lists h4 { margin: 0 0 8px; font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.meters { list-style: none; margin: 0; padding: 0; }
+.meters li { display: grid; grid-template-columns: minmax(80px, 9em) 1fr auto; gap: 10px; align-items: center; padding: 5px 0; font-size: .9rem; }
+.meter-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meter-bar { height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.meter-bar > i { display: block; height: 100%; border-radius: 4px; background: var(--pink); }
+.meters li.other .meter-bar > i { background: var(--muted); }
+.meters li.other .meter-name { color: var(--muted); }
+.meter-value { font-variant-numeric: tabular-nums; color: var(--text); min-width: 2ch; text-align: right; }
+.meters li:hover .meter-name { color: var(--text); }
+
 .footer { text-align: center; color: var(--muted); font-size: .8rem; padding: 24px 16px; }
 .footer p { margin: 12px 0 0; }
 .coffee {

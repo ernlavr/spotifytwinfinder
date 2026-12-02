@@ -32,6 +32,7 @@ Screenshots are what every user already has, and reading them on-device is both 
 - No accounts. Creating a profile returns a secret **edit token** (kept in `localStorage`; only its SHA-256 hash is stored). There's also a **private link** (`/#k=<id>.<token>`) for opening the profile on another device. It sits in the URL fragment, so it never reaches the server logs.
 - Only the form's fields are stored, never screenshots. Users can delete their profile at any time. Profiles untouched for `PURGE_AFTER_DAYS` (default 180) are deleted automatically.
 - You can only send a "that's my twin" request to profiles that actually match your clues, so nobody can contact the whole database.
+- The public stats (people per continent and country, shown after you submit) only count the country part of "your nearest city". Any country or continent with fewer than `STATS_MIN_COUNT` people is folded into "Other".
 - You should still add a short privacy notice for your deployment (GDPR: age, approximate location and contact handle are personal data).
 
 ## Stack
@@ -70,6 +71,7 @@ npm test
 | POST | `/api/profiles/:id/requests` | `Bearer` | `{ to }`: "that's my twin" |
 | DELETE | `/api/profiles/:id/requests/:to` | `Bearer` | undo |
 | GET | `/api/config` | none | `{ totalProfiles }` |
+| GET | `/api/stats` | none | totals, found pairs, people per continent and country (small groups folded into "Other"; cached 60 s) |
 
 ## Configuration
 
@@ -79,6 +81,7 @@ npm test
 | `DATABASE_PATH` | `./data/twins.db` | SQLite file. **Must be on persistent storage in production.** |
 | `TRUST_PROXY` | unset | `1` behind a platform proxy (Fly, Render, Railway, nginx), so rate limiting sees real IPs |
 | `PURGE_AFTER_DAYS` | `180` | Delete profiles not updated for this long |
+| `STATS_MIN_COUNT` | `3` | In the public stats, places with fewer people than this are grouped under "Other" |
 
 `npm start` and `npm run dev` read a `.env` file automatically (see `.env.example`).
 

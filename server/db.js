@@ -51,6 +51,11 @@ export function openDatabase(file = DB_PATH) {
     removeRequest: db.prepare('DELETE FROM twin_requests WHERE from_id = ? AND to_id = ?'),
     requestsFrom: db.prepare('SELECT to_id FROM twin_requests WHERE from_id = ?'),
     requestsTo: db.prepare('SELECT from_id FROM twin_requests WHERE to_id = ?'),
+    mutualPairs: db.prepare(`
+      SELECT COUNT(*) AS n FROM twin_requests a
+      JOIN twin_requests b ON a.from_id = b.to_id AND a.to_id = b.from_id
+      WHERE a.from_id < a.to_id
+    `),
   };
 
   const toRow = (p) => ({
@@ -88,5 +93,6 @@ export function openDatabase(file = DB_PATH) {
     removeRequest: (from, to) => stmt.removeRequest.run(from, to),
     requestsFrom: (id) => new Set(stmt.requestsFrom.all(id).map((r) => r.to_id)),
     requestsTo: (id) => new Set(stmt.requestsTo.all(id).map((r) => r.from_id)),
+    countMutualPairs: () => stmt.mutualPairs.get().n,
   };
 }

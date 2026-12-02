@@ -268,6 +268,7 @@ async function loadResults() {
   $('#share-link').value = location.origin;
   $('#private-link').value = `${location.origin}/#k=${s.id}.${s.token}`;
 
+  loadStats();
   try {
     const data = await api(`/api/profiles/${s.id}/matches`, { auth: true });
     box.replaceChildren();
@@ -290,6 +291,34 @@ async function loadResults() {
       return showLanding('Your profile was not found. It may have been deleted.');
     }
     box.replaceChildren(el('p', { className: 'error', textContent: err.message }));
+  }
+}
+
+// ---------- stats ----------
+function meterRows(list, ul, total) {
+  ul.replaceChildren(...list.map((row) => {
+    const pct = total ? (row.count / total) * 100 : 0;
+    const fill = el('i');
+    fill.style.width = `${Math.max(pct, 1.5)}%`;
+    return el('li', { className: row.other ? 'other' : '', title: `${row.name}: ${row.count.toLocaleString()} (${pct.toFixed(0)}%)` }, [
+      el('span', { className: 'meter-name', textContent: row.name }),
+      el('span', { className: 'meter-bar', ariaHidden: 'true' }, fill),
+      el('span', { className: 'meter-value', textContent: row.count.toLocaleString() }),
+    ]);
+  }));
+}
+
+async function loadStats() {
+  try {
+    const s = await api('/api/stats');
+    $('#stat-total').textContent = s.total.toLocaleString();
+    $('#stat-found').textContent = s.twinsFound.toLocaleString();
+    meterRows(s.continents, $('#stat-continents'), s.total);
+    meterRows(s.countries, $('#stat-countries'), s.total);
+    $('#stat-note').textContent = `Based on the "nearest city" people entered. Places with fewer than ${s.minCount} people are grouped under "Other". Updates every minute.`;
+    $('#stats').hidden = s.total === 0;
+  } catch {
+    $('#stats').hidden = true;
   }
 }
 

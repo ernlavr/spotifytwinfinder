@@ -4,6 +4,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { compareProfiles, findCandidates, MIN_BITS } from './twins.js';
+import { locate } from './geo.js';
 import { STAR_SIGNS, LISTEN_TIMES } from '../public/js/parse.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -111,6 +112,37 @@ function rateLimit({ windowMs, max }) {
   };
 }
 
+// Aggregate counts for the public stats panel. Any group smaller than
+// `minCount` is folded into "Other" so nobody can be singled out.
+export function computeStats(db, minCount = 3) {
+  const profiles = db.allProfiles();
+  const byCountry = new Map();
+  const byContinent = new Map();
+  for (const p of profiles) {
+    const loc = locate(p.self?.place);
+    const country = loc?.country ?? null;
+    const continent = loc?.continent ?? null;
+    byCountry.set(country, (byCountry.get(country) ?? 0) + 1);
+    byContinent.set(continent, (byContinent.get(continent) ?? 0) + 1);
+  }
+  const rank = (map, otherLabel, limit) => {
+    const shown = [...map.entries()]
+      .filter(([name, n]) => name && n >= minCount)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, limit)
+      .map(([name, count]) => ({ name, count }));
+    const other = profiles.length - shown.reduce((s, r) => s + r.count, 0);
+    return other > 0 ? [...shown, { name: otherLabel, count: other, other: true }] : shown;
+  };
+  return {
+    total: profiles.length,
+    twinsFound: db.countMutualPairs(),
+    continents: rank(byContinent, 'Elsewhere', 10),
+    countries: rank(byCountry, 'Other countries', 10),
+    minCount,
+  };
+}
+
 export function createApp(db, env = process.env) {
   const app = express();
   app.disable('x-powered-by');
@@ -159,6 +191,13 @@ export function createApp(db, env = process.env) {
 
   app.get('/api/health', (req, res) => res.json({ ok: true }));
   app.get('/api/config', (req, res) => res.json({ totalProfiles: db.countProfiles() }));
+
+  const statsMin = Number(env.STATS_MIN_COUNT) || 3;
+  let statsCache = { at: 0, data: null };
+  app.get('/api/stats', readLimiter, (req, res) => {
+    if (Date.now() - statsCache.at > 60_000) statsCache = { at: Date.now(), data: computeStats(db, statsMin) };
+    res.json(statsCache.data);
+  });
 
   app.post('/api/profiles', writeLimiter, (req, res) => {
     const input = parseProfileInput(req.body);
