@@ -52,6 +52,9 @@ const ALIASES = {
   'democratic republic of the congo': 'DR Congo', 'drc': 'DR Congo', 'cape verde': 'Cabo Verde',
   'swaziland': 'Eswatini', 'burma': 'Myanmar', 'macau': 'Macao', 'east timor': 'Timor-Leste',
   'russian federation': 'Russia', 'virgin islands': 'U.S. Virgin Islands', 'usvi': 'U.S. Virgin Islands', 'u k': 'United Kingdom', 'pr': 'Puerto Rico', 'england uk': 'United Kingdom', 'viet nam': 'Vietnam', 'macedonia': 'North Macedonia',
+  // abbreviations and misspellings seen in real entries
+  'eeuu': 'United States', 'ee uu': 'United States', 'phillipines': 'Philippines', 'philipines': 'Philippines',
+  'phillippines': 'Philippines', 'philippine': 'Philippines',
   // a few local spellings
   'danmark': 'Denmark', 'deutschland': 'Germany', 'sverige': 'Sweden', 'norge': 'Norway', 'suomi': 'Finland',
   'espana': 'Spain', 'italia': 'Italy', 'nederland': 'Netherlands', 'polska': 'Poland', 'osterreich': 'Austria',
@@ -232,6 +235,10 @@ const CITY_ALIASES = {
   'sidney': 'sydney', 'reikiavik': 'reykjavik', 'nueva delhi': 'new delhi', 'yakarta': 'jakarta', 'hanoi': 'hanoi',
   'kioto': 'kyoto', 'san petersburgo': 'saint petersburg', 'sao petersburgo': 'saint petersburg',
   'jerusalen': 'jerusalem', 'dubai': 'dubai', 'riad': 'riyadh', 'teheran': 'tehran', 'damasco': 'damascus',
+  // names the city list keeps in another form (seen in real entries)
+  'kochi': 'cochin', 'heraklion': 'irakleion', 'iraklion': 'irakleion', 'iraklio': 'irakleion', 'corinth': 'korinthos',
+  'freiburg im breisgau': 'freiburg', 'tarrasa': 'terrassa', 'courtrai': 'kortrijk', 'cortrique': 'kortrijk',
+  'luxemburgo': 'luxembourg', 'luxemburg': 'luxembourg',
 };
 
 // One key per city spelling: "St. Louis" = "Saint Louis", "Ft Worth" = "Fort Worth".
@@ -364,8 +371,18 @@ function resolveCity(text, cc, admin) {
     if (hits.length) return { key: k, hits, exact: true };
   }
   for (const k of core) {
-    const hits = lookupCity(k, { cc, admin });
-    if (hits.length) return { key: k, hits, exact: false };
+    let hits = lookupCity(k, { cc, admin });
+    // A cut-off name can also be the start of an alias ("palmade" -> "palma de
+    // mallorca" -> Palma): keep whichever city is bigger.
+    let key = k;
+    const sq = k.replace(/ /g, '');
+    if (sq.length >= 7) {
+      for (const target of aliasPrefixTargets(sq)) {
+        const h = lookupCity(target, { cc, admin, exact: true });
+        if (h.length && (!hits.length || h[0].pop > hits[0].pop)) { hits = h; key = target; }
+      }
+    }
+    if (hits.length) return { key, hits, exact: false };
   }
   const k = core[0];
   if (k.length >= 6) {
@@ -377,7 +394,37 @@ function resolveCity(text, cc, admin) {
       }
     }
   }
+  // Screenshot-reader mix-ups in Spotify's clue, tried only inside a known
+  // country and only as exact names: a capital I read as "l" ("lasi" -> Iasi,
+  // "lligan" -> Iligan), "ü" read as "ii" ("miilheim"), and in short names an
+  // "ó" read as "é" or "d" ("leen", "ledn" -> Leon).
+  if (cc) {
+    for (const v of ocrVariants(k)) {
+      const h = lookupCity(v, { cc, admin, exact: true });
+      if (h.length) return { key: v, hits: h, exact: false };
+    }
+  }
   return { key: k, hits: [], exact: false };
+}
+
+const ALIAS_SQUASHED = Object.entries(CITY_ALIASES).map(([alias, target]) => [alias.replace(/ /g, ''), target]);
+function aliasPrefixTargets(sq) {
+  const out = new Set();
+  for (const [alias, target] of ALIAS_SQUASHED) if (alias.length > sq.length && alias.startsWith(sq)) out.add(target);
+  return out;
+}
+
+function ocrVariants(k) {
+  const out = new Set();
+  if (/^l[^aeiouy ]|^la/.test(k)) out.add(`i${k.slice(1)}`);
+  if (k.includes('ii')) out.add(k.replace(/ii/g, 'u'));
+  if (k.length <= 5) {
+    for (let i = 1; i < k.length; i++) {
+      if (k[i] === 'e' || k[i] === 'd') out.add(k.slice(0, i) + 'o' + k.slice(i + 1));
+    }
+  }
+  out.delete(k);
+  return [...out];
 }
 
 // --- cleaning ------------------------------------------------------------------
@@ -404,11 +451,15 @@ function cleanPart(part) {
 // Take country / state words off the end (and then the start) of a run of words:
 // "tampa florida united states" -> city "tampa", quals ["united states", "florida"];
 // "Bangladesh dhaka" -> city "dhaka", quals ["Bangladesh"].
+// Longest country/state names, in words: "United States of America",
+// "Democratic Republic of the Congo".
+const QUAL_WORDS = [5, 4, 3, 2, 1];
+
 function splitWords(text, loose, stopAtCity = true) {
   let words = text.split(/\s+/).filter(Boolean);
   const quals = [];
   const take = (fromEnd) => {
-    for (const n of [3, 2, 1]) {
+    for (const n of QUAL_WORDS) {
       if (words.length <= n) continue;
       const piece = fromEnd ? words.slice(-n).join(' ') : words.slice(0, n).join(' ');
       if (qualOptions(piece, loose && piece.length >= 4).length) {
@@ -439,7 +490,7 @@ function splitWords(text, loose, stopAtCity = true) {
 function betterSplit(part) {
   const words = part.split(/\s+/).filter(Boolean);
   const whole = resolveCity(part, null, null).hits[0]?.pop ?? 0;
-  for (const n of [3, 2, 1]) {
+  for (const n of QUAL_WORDS) {
     if (words.length <= n) continue;
     const tail = words.slice(-n).join(' ');
     const city = words.slice(0, -n).join(' ');
@@ -536,11 +587,12 @@ function parsePlaceUncached(raw, cityFirst) {
 
   // Every combination of meanings for the country/state words, e.g.
   // "Columbus, Georgia": [country Georgia] or [US state Georgia].
-  let combos = [{ country: null, region: null, fuzzy: false, used: 0 }];
+  let combos = [{ country: null, region: null, fuzzy: false, used: 0, skippedRegion: false }];
   for (const q of quals) {
     let opts = qualOptions(q);
     if (!opts.length) opts = qualOptions(q, true);
     if (!opts.length) continue;
+    const isRegion = opts.some((o) => o.region && !o.fuzzy);
     const next = [];
     for (const c of combos) {
       for (const o of opts) {
@@ -551,9 +603,10 @@ function parsePlaceUncached(raw, cityFirst) {
           region: c.region ?? o.region,
           fuzzy: c.fuzzy || o.fuzzy,
           used: c.used + 1,
+          skippedRegion: c.skippedRegion,
         });
       }
-      next.push(c); // or ignore this word
+      next.push({ ...c, skippedRegion: c.skippedRegion || isRegion }); // or ignore this word
     }
     combos = next.slice(0, 32);
   }
@@ -565,8 +618,10 @@ function parsePlaceUncached(raw, cityFirst) {
     const found = cityText ? resolveCity(cityText, cc, c.region?.admin ?? null) : { key: '', hits: [], exact: false };
     return { ...c, found };
   });
+  // Ignoring a state the person wrote is only fine for an exact city name: a
+  // guessed spelling elsewhere ("Berlin heights, Ohio" -> Berwyn Heights, MD) isn't.
   const rank = (x) => [
-    x.found.hits.length ? 1 : 0,
+    x.found.hits.length && (x.found.exact || !x.skippedRegion) ? 1 : 0,
     !x.region?.admin || !x.found.hits.length || x.found.hits[0].admin === x.region.admin ? 1 : 0, // the city is really in that state
     x.used,
     x.fuzzy ? 0 : 1,
