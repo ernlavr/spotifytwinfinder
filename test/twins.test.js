@@ -73,6 +73,8 @@ test('locations: messy real-world input is normalized', () => {
   assert.equal(placeStatus('New York, United States', 'Brooklyn'), 'match');
   assert.equal(placeStatus('Austin, United States', 'Virginia, USA'), 'close'); // state only
   assert.equal(placeStatus('Reykjavik, Iceland', 'United States'), 'mismatch'); // country only
+  assert.equal(placeStatus('Atlanta, United States', 'Atlanta, Georgia'), 'match'); // state, not the country
+  assert.equal(placeStatus('Tbilisi, Georgia', 'Batumi, Georgia'), 'close'); // the country
 });
 
 test('OCR: wrapped place names are joined', async () => {

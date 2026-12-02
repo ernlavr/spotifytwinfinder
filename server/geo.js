@@ -286,6 +286,17 @@ function parsePlaceUncached(place) {
   };
   scan(false);
   if (!country && !region) scan(true); // typos: "Untied States", "flordia"
+  // "Georgia" is a country and a US state: pick the one that has this city.
+  if (country && !region) {
+    const both = parts.slice(1).map((p) => asRegion(p)).find((r) => r && normalizeName(r.region) === normalizeName(country.country));
+    if (both) {
+      const key = cityKey(parts[0]);
+      const inCountry = lookupCity(key, { cc: CODE_OF.get(country.country) })[0]?.pop ?? 0;
+      const inRegion = lookupCity(key, { cc: CODE_OF.get(both.country), admin: both.admin })
+        .filter((c) => c.admin === both.admin)[0]?.pop ?? 0;
+      if (inRegion > inCountry) { region = both; country = LOOKUP.get(normalizeName(both.country)); }
+    }
+  }
   if (region && !country) country = LOOKUP.get(normalizeName(region.country));
   if (region && country && region.country !== country.country) region = null;
   let countryGiven = Boolean(country);
