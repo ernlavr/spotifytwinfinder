@@ -86,36 +86,32 @@ npm test
 
 It's one stateful container (SQLite), so you need a host with a **persistent disk**. The heavy OCR runs in users' browsers, so the server stays tiny.
 
-### Option A: Fly.io (recommended)
+### Option A: Fly.io (what this repo uses)
 
-`fly.toml` is included.
+Live at **https://spotifytwin.fly.dev**: app `spotifytwin` in the personal org, region `arn` (Stockholm), with a 1 GB volume `twin_data` mounted at `/data`.
 
-1. Install `flyctl`, then run `fly auth login`.
-2. Edit `fly.toml`: pick a unique `app` name and a `primary_region` near your users (`arn` Stockholm, `ams` Amsterdam, `fra` Frankfurt).
-3. Create the app and its volume:
+**Deploys are automatic:** `.github/workflows/fly-deploy.yml` runs the tests and then `flyctl deploy --remote-only` on every push to `main`. You can also run it by hand from the Actions tab ("Run workflow"). It needs one repo secret, `FLY_API_TOKEN`:
+
+1. Create a deploy token for the app at https://fly.io/apps/spotifytwin/tokens, or with:
    ```bash
-   fly launch --no-deploy --copy-config
+   fly tokens create deploy -a spotifytwin
    ```
-   ```bash
-   fly volumes create twin_data --size 1 --region arn
-   ```
-4. Deploy:
-   ```bash
-   fly deploy
-   ```
-5. Optional custom domain:
-   ```bash
-   fly certs add twins.example.com
-   ```
-   Then add a DNS CNAME pointing to `<app>.fly.dev`.
+2. Add it at GitHub → repo **Settings → Secrets and variables → Actions → New repository secret**, named `FLY_API_TOKEN`.
+
+Manual deploy from a machine with flyctl:
+```bash
+fly deploy
+```
 
 Keep it to **one machine**: SQLite on a volume can't be shared between machines. One small machine handles a Wrapped-week spike fine for this workload. Matching is an in-memory scan of all profiles, which is fast up to ~100k.
 
 Backups:
 ```bash
-fly ssh sftp get /data/twins.db ./backup.db
+fly ssh sftp get /data/twins.db ./backup.db -a spotifytwin
 ```
-Fly also takes daily volume snapshots.
+Fly also takes daily volume snapshots (kept 5 days).
+
+Setting it up from scratch elsewhere: `fly apps create <name>`, then `fly volumes create twin_data --size 1 --region <region> -a <name>`, then set `app` in `fly.toml` and deploy.
 
 ### Option B: Render or Railway
 

@@ -1,5 +1,5 @@
-# Fly.io config. Change `app` to a unique name, then see README "Deploy to Fly.io".
-app = "audio-twin-finder"
+# Fly.io config. Deployed automatically by .github/workflows/fly-deploy.yml on pushes to main.
+app = "spotifytwin"
 primary_region = "arn"
 
 [build]
