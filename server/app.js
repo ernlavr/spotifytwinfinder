@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { compareProfiles, findCandidates, MIN_BITS } from './twins.js';
 import { locate } from './geo.js';
+import { computeDiagnostics } from './diagnostics.js';
 import { STAR_SIGNS, LISTEN_TIMES } from '../public/js/parse.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -198,6 +199,18 @@ export function createApp(db, env = process.env) {
   app.get('/api/stats', readLimiter, (req, res) => {
     if (Date.now() - statsCache.at > 60_000) statsCache = { at: Date.now(), data: computeStats(db, statsMin) };
     res.json(statsCache.data);
+  });
+
+  // Admin-only matching health report (aggregates only). Disabled unless ADMIN_TOKEN is set.
+  let diagCache = { at: 0, data: null };
+  app.get('/api/admin/diagnostics', readLimiter, (req, res) => {
+    const expected = env.ADMIN_TOKEN;
+    const given = (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
+    const ok = expected && given && given.length === expected.length
+      && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(expected));
+    if (!ok) throw new HttpError(404, 'Not found.');
+    if (Date.now() - diagCache.at > 5 * 60_000) diagCache = { at: Date.now(), data: computeDiagnostics(db) };
+    res.json({ generatedAt: new Date(diagCache.at).toISOString(), ...diagCache.data });
   });
 
   app.post('/api/profiles', writeLimiter, (req, res) => {

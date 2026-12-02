@@ -82,6 +82,7 @@ npm test
 | `TRUST_PROXY` | unset | `1` behind a platform proxy (Fly, Render, Railway, nginx), so rate limiting sees real IPs |
 | `PURGE_AFTER_DAYS` | `180` | Delete profiles not updated for this long |
 | `STATS_MIN_COUNT` | `2` | In the public stats, countries with fewer people than this are grouped under "Other countries" (continents are always shown) |
+| `ADMIN_TOKEN` | – | If set, enables `GET /api/admin/diagnostics` (send `Authorization: Bearer <token>`): aggregate matching health only (fill rates, place formats, best-candidate score histogram, request counts). Unset = endpoint returns 404 |
 
 `npm start` and `npm run dev` read a `.env` file automatically (see `.env.example`).
 

@@ -21,8 +21,29 @@ const ben = {
 };
 
 test('splits places', () => {
-  assert.deepEqual(splitPlace('Aachen, Germany'), { city: 'aachen', country: 'germany' });
+  assert.deepEqual(splitPlace('Aachen, Germany'), { city: 'aachen', country: 'Germany' });
   assert.deepEqual(splitPlace('Aachen'), { city: 'aachen', country: '' });
+});
+
+// Regression: US states used to be read as countries, so "Round Rock, Texas"
+// vs "Austin, TX" counted as a different country and hid real twins.
+test('locations: states/regions are not mistaken for countries', () => {
+  const placeStatus = (clue, self) => {
+    const a = { id: 'a', self: { place: 'X', age: 30, starSign: 'Leo' }, twin: { place: clue } };
+    const b = { id: 'b', self: { place: self, age: 26, starSign: 'Scorpio' }, twin: {} };
+    return compareProfiles(a, b).checks.find((c) => c.field === 'place').status;
+  };
+  assert.equal(placeStatus('Austin, Texas', 'Austin, TX'), 'match');
+  assert.equal(placeStatus('Austin, United States', 'Austin TX'), 'match');
+  assert.equal(placeStatus('Round Rock, Texas', 'Austin, TX'), 'close');
+  assert.equal(placeStatus('Round Rock, United States', 'Austin, Texas'), 'close');
+  assert.equal(placeStatus('New York, New York', 'New York City, NY'), 'match');
+  assert.equal(placeStatus('Los Angeles, California', 'LA'), 'match');
+  assert.equal(placeStatus('København, Denmark', 'Copenhagen, Denmark'), 'match');
+  assert.equal(placeStatus('Manchester, England', 'London, UK'), 'close');
+  assert.equal(placeStatus('Berlin, Germany', 'Berlin, DE'), 'match');
+  assert.equal(placeStatus('Toronto, Ontario', 'Austin, TX'), 'mismatch');
+  assert.equal(placeStatus('Perth, Australia', 'Seattle, WA'), 'unknown'); // WA is ambiguous: no guess
 });
 
 test('real twins score very high and symmetric', () => {

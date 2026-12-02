@@ -100,6 +100,27 @@ test('validation', async () => {
   assert.equal(await bad({ ...ana, self: { ...ana.self, age: 5 } }), 400);
 });
 
+test('admin diagnostics is hidden without the token', async () => {
+  assert.equal((await call('/api/admin/diagnostics')).status, 404);
+  assert.equal((await call('/api/admin/diagnostics', { token: 'guess' })).status, 404);
+});
+
+test('admin diagnostics returns aggregates with the token', async () => {
+  const app = createApp(openDatabase(':memory:'), { ADMIN_TOKEN: 'secret-token-123' });
+  const srv = await new Promise((resolve) => { const s = app.listen(0, () => resolve(s)); });
+  const url = `http://127.0.0.1:${srv.address().port}`;
+  await fetch(url + '/api/profiles', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ana) });
+  await fetch(url + '/api/profiles', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ben) });
+  const res = await fetch(url + '/api/admin/diagnostics', { headers: { Authorization: 'Bearer secret-token-123' } });
+  const d = await res.json();
+  srv.close();
+  assert.equal(res.status, 200);
+  assert.equal(d.total, 2);
+  assert.equal(d.mutualBestStrongPairs, 1);
+  assert.equal(d.peopleWithAShownCandidate.count, 2);
+  assert.ok(!JSON.stringify(d).includes('Ana'), 'no names');
+});
+
 test('serves frontend, OCR assets and config', async () => {
   assert.match(await (await fetch(base + '/')).text(), /Audio Twin Finder/);
   for (const p of ['/js/app.js', '/js/parse.js', '/vendor/tesseract/tesseract.min.js', '/vendor/tesseract/worker.min.js', '/vendor/tesseract-core/tesseract-core-simd-lstm.wasm.js', '/vendor/tessdata/eng.traineddata.gz']) {

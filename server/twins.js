@@ -15,27 +15,30 @@
 // database.
 
 import { normalizeName } from './normalize.js';
+import { parsePlace } from './geo.js';
 
+// Kept for callers/tests: city key + canonical country (or '').
 export function splitPlace(place) {
-  const s = String(place ?? '');
-  const i = s.lastIndexOf(',');
-  const city = normalizeName(i === -1 ? s : s.slice(0, i));
-  const country = i === -1 ? '' : normalizeName(s.slice(i + 1));
-  return { city, country };
+  const p = parsePlace(place);
+  return { city: p.city, country: p.country ?? '' };
 }
 
 const has = (v) => v !== undefined && v !== null && v !== '';
 
 // --- per-field comparisons. Each returns { status, bits } or null if not comparable.
 
+// Spotify only says the twin is *close to* a city, and people describe their own
+// location in many ways ("Austin, TX", "Austin, Texas", "Round Rock, United
+// States"). Only two places that clearly resolve to different countries count
+// as a contradiction; a state/region is never mistaken for a country.
 function comparePlace(clue, actual) {
   if (!has(clue) || !has(actual)) return null;
-  const a = splitPlace(clue);
-  const b = splitPlace(actual);
+  const a = parsePlace(clue);
+  const b = parsePlace(actual);
   if (a.city && a.city === b.city) return { status: 'match', bits: 10 };
-  if (a.country && b.country) {
-    return a.country === b.country ? { status: 'close', bits: 2 } : { status: 'mismatch', bits: -10 };
-  }
+  if (a.country && b.country && a.country !== b.country) return { status: 'mismatch', bits: -10 };
+  if (a.region && b.region && a.region === b.region) return { status: 'close', bits: 4 }; // same state/province
+  if (a.country && a.country === b.country) return { status: 'close', bits: 2 };
   return { status: 'unknown', bits: 0 };
 }
 
