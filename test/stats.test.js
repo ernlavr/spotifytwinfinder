@@ -15,6 +15,10 @@ test('locates countries from "City, Country", including aliases', () => {
   assert.deepEqual(locate('Leeds, England'), { country: 'United Kingdom', continent: 'Europe' });
   assert.deepEqual(locate('Aachen'), { country: 'Germany', continent: 'Europe' }); // from the city list
   assert.equal(locate('Somewhere, Atlantis'), null);
+  assert.deepEqual(locate('Virginia, USA'), { country: 'United States', continent: 'North America' });
+  assert.deepEqual(locate('Florida'), { country: 'United States', continent: 'North America' }); // not Florida, Cuba
+  assert.deepEqual(locate('France'), { country: 'France', continent: 'Europe' }); // not Franca, Brazil
+  assert.equal(locate('Georgia'), null); // the country or the US state: unknown
 });
 
 test('stats fold small countries into "Other" so nobody can be singled out', () => {

@@ -13,7 +13,8 @@ const DATA = new URL('../data/cities.tsv.gz', import.meta.url);
 let lat, lon, pop, cc, admin;
 let index = null; // Map<key, slot | slot[]> sorted by population (one city = plain number)
 let byCountry = null; // Map<cc, string[] keys> for fuzzy lookups
-let bigKeys = []; // names of cities with 100k+ people, for typo lookups without a country
+let bigKeys = []; // cities with 50k+ people: typo lookups when no country is known
+let mediumKeys = []; // cities with 15k+ people: cut-off names when no country is known
 
 export function initGazetteer(keyFn) {
   index = new Map();
@@ -63,7 +64,9 @@ export function initGazetteer(keyFn) {
   }
   for (const list of index.values()) if (typeof list !== 'number') list.sort((x, y) => pop[y] - pop[x]);
   for (const [c, keys] of country) byCountry.set(c, [...keys]);
-  bigKeys = [...index].filter(([, v]) => pop[typeof v === 'number' ? v : v[0]] >= 100_000).map(([k]) => k);
+  const topPop = (v) => pop[typeof v === 'number' ? v : v[0]];
+  bigKeys = [...index].filter(([, v]) => topPop(v) >= 50_000).map(([k]) => k);
+  mediumKeys = [...index].filter(([, v]) => topPop(v) >= 15_000).map(([k]) => k);
 }
 
 const slots = (k) => {
@@ -72,17 +75,23 @@ const slots = (k) => {
 };
 const rec = (i) => ({ cc: cc[i], admin: admin[i], pop: pop[i], lat: lat[i], lon: lon[i] });
 
+// Edit distance where swapping two neighbouring letters counts once ("bosie" ->
+// "boise"). Gives up early once the distance must exceed `max`.
 function levenshtein(a, b, max) {
   if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev2 = null;
   let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) {
     const cur = [i];
     let rowMin = i;
     for (let j = 1; j <= b.length; j++) {
-      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-      if (cur[j] < rowMin) rowMin = cur[j];
+      let v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (prev2 && i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, prev2[j - 2] + 1);
+      cur[j] = v;
+      if (v < rowMin) rowMin = v;
     }
     if (rowMin > max) return max + 1;
+    prev2 = prev;
     prev = cur;
   }
   return prev[b.length];
@@ -90,12 +99,19 @@ function levenshtein(a, b, max) {
 export { levenshtein };
 
 const squash = (k) => k.replace(/ /g, '');
+// Inside a known country a 4-letter name may have one typo ("Ledn" -> León, "lasi" -> Iași).
+const maxTypos = (len, inCountry) => (len >= 9 ? 2 : len >= 5 || (inCountry && len >= 4) ? 1 : 0);
+
+export function hasKey(key) {
+  return Boolean(index?.has(key));
+}
 
 // Candidate cities for a name. `cc` (ISO code) and `admin` (state code) narrow
-// it down when known. Tries, in order: exact name, same name without spaces,
-// a cut-off name ("jaboatao dos" -> "jaboatao dos guararapes") and, inside a
-// known country, small OCR typos ("santandeyr" -> "santander").
-export function lookupCity(key, { cc = null, admin = null } = {}) {
+// it down when known. Tries, in order: exact name; with `exact: false` also the
+// same name without spaces ("capetown", "limass ol"), a cut-off name ("jaboatao
+// dos", "cluj", "andorrala") and small typos ("santandeyr", "fortlaurdale").
+// Without a country only bigger cities are considered for the inexact steps.
+export function lookupCity(key, { cc = null, admin = null, exact = false } = {}) {
   if (!index || !key) return [];
   const filter = (list) => {
     let out = cc ? list.filter((r) => r.cc === cc) : list;
@@ -106,18 +122,27 @@ export function lookupCity(key, { cc = null, admin = null } = {}) {
     return out;
   };
   let hits = filter(slots(key).map(rec));
-  if (hits.length) return hits;
+  if (hits.length || exact) return hits;
 
-  // Without a country, only look among big cities ("Mineapolis", "San Deigo").
-  const keys = cc ? byCountry.get(cc) ?? [] : bigKeys;
   const sq = squash(key);
-  const found = [];
-  for (const k of keys) {
-    if (squash(k) === sq || (key.length >= 6 && k.startsWith(key + ' '))) found.push(k);
+  const prefixKeys = cc ? byCountry.get(cc) ?? [] : mediumKeys;
+  const minPrefix = cc ? 4 : 7;
+  let found = [];
+  for (const k of prefixKeys) {
+    if (squash(k) === sq) found.push(k);
+    else if (sq.length >= minPrefix && (k.startsWith(key + ' ') || (sq.length >= 7 && squash(k).startsWith(sq)))) found.push(k);
   }
-  if (!found.length && key.length >= 5) {
-    const max = key.length >= 9 ? 2 : 1;
-    for (const k of keys) if (k[0] === key[0] && levenshtein(k, key, max) <= max) found.push(k);
+  if (!found.length) {
+    const max = maxTypos(sq.length, Boolean(cc));
+    if (max) {
+      const typoKeys = cc ? byCountry.get(cc) ?? [] : bigKeys;
+      let best = max + 1;
+      for (const k of typoKeys) {
+        const d = levenshtein(squash(k), sq, max);
+        if (d < best) { best = d; found = [k]; } else if (d === best && d <= max) found.push(k);
+      }
+      if (best > max) found = [];
+    }
   }
   hits = filter([...new Set(found.flatMap(slots))].map(rec));
   return hits.sort((a, b) => b.pop - a.pop);
