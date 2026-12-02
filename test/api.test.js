@@ -58,6 +58,9 @@ test('twins find each other and confirm mutually', async () => {
   assert.equal(cand.id, B.id);
   assert.ok(cand.confidence >= 95);
   assert.equal(cand.twin, null, 'identity hidden before confirmation');
+  // own-input check: Ana didn't say when she joined Spotify or usually listens
+  assert.ok(Array.isArray(m.data.warnings));
+  assert.deepEqual(m.data.warnings.map((w) => w.field), ['self']);
   assert.equal(JSON.stringify(cand).includes('Ben'), false);
 
   // Cy doesn't match and can't send a request to Ana

@@ -429,7 +429,10 @@ function betterSplit(part) {
 
 // --- parsing -------------------------------------------------------------------
 
-const NO_PLACE = Object.freeze({ city: '', region: null, country: null, continent: null, countryGiven: false, points: [] });
+const NO_PLACE = Object.freeze({
+  city: '', region: null, country: null, continent: null, countryGiven: false, points: [],
+  cityName: null, exact: false, ambiguous: false, countries: [],
+});
 
 // "Austin, TX" / "Austin, Texas, USA" / "Austin TX" / "Aachen, Germany" / "Seoul, South"
 //   -> { city, region, country, continent, countryGiven, points: [{lat, lon}] }
@@ -577,7 +580,20 @@ function parsePlaceUncached(raw, cityFirst) {
     continent: country?.continent ?? null,
     countryGiven,
     points: likely.map((h) => ({ lat: h.lat, lon: h.lon })),
+    cityName: hits[0]?.name ?? null, // how the city list spells it: "Minneapolis"
+    exact: Boolean(best.found.exact), // false when we corrected a typo or cut-off name
+    ambiguous: !country && new Set(likely.map((h) => h.cc)).size > 1, // "Richmond": several countries
+    countries: [...new Set(likely.map((h) => CC.get(h.cc)?.country).filter(Boolean))], // where those cities are
   };
+}
+
+// The exact country / state a piece of text names, if any ("USA" -> "United
+// States", "TX" -> "Texas"). Used to check whether input looks like Spotify's format.
+export function exactCountry(text) {
+  return qualOptions(text).find((o) => !o.region)?.country?.country ?? null;
+}
+export function exactRegion(text) {
+  return qualOptions(text).find((o) => o.region)?.region.region ?? null;
 }
 
 // For the stats: { country, continent } or null.

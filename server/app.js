@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { compareProfiles, findCandidates, MIN_BITS } from './twins.js';
 import { locate } from './geo.js';
 import { computeDiagnostics } from './diagnostics.js';
+import { checkProfile } from './inputcheck.js';
 import { STAR_SIGNS, LISTEN_TIMES } from '../public/js/parse.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -249,6 +250,8 @@ export function createApp(db, env = process.env) {
 
     res.json({
       poolSize: everyone.length,
+      // Things in my own input that may stop my twin from matching (only I see these).
+      warnings: checkProfile(me),
       candidates: candidates.map((c) => {
         const iAsked = asked.has(c.profile.id);
         const theyAsked = askedMe.has(c.profile.id);

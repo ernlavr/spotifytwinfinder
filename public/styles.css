@@ -137,6 +137,23 @@ input::placeholder { color: #6f6987; }
 .empty { text-align: center; padding: 40px 20px; background: rgba(26, 23, 38, .85); border-radius: var(--radius); margin: 20px 0; }
 .share { margin: 24px 0; }
 .share p { margin: 0 0 4px; font-weight: 700; }
+/* "Check your details" on the results page */
+.input-check { background: var(--surface); border: 1px solid rgba(255, 255, 255, .08); border-radius: var(--radius); padding: 18px 20px; margin: 20px 0; }
+.input-check.urgent { border-color: var(--orange); }
+.input-check h3 { margin: 0 0 4px; font-size: 1.15rem; }
+.input-check .ic-intro { color: var(--muted); font-size: .92rem; margin: 0 0 12px; }
+.input-check ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+.input-check li { display: flex; gap: 12px; align-items: flex-start; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, .08); }
+.ic-badge { flex: none; font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; padding: 3px 0; width: 4.6em; text-align: center; border-radius: 999px; margin-top: 2px; background: var(--surface-2); color: var(--muted); }
+.input-check li.warn .ic-badge { background: var(--orange); color: #1a0d00; }
+.ic-body { min-width: 0; flex: 1; }
+.ic-label { margin: 0; overflow-wrap: anywhere; }
+.ic-value { color: var(--muted); }
+.ic-msg { margin: 4px 0 8px; font-size: .95rem; }
+.ic-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn-suggest { max-width: 100%; white-space: normal; text-align: left; }
+input.flash, select.flash { border-color: var(--orange); box-shadow: 0 0 0 3px rgba(255, 138, 61, .35); transition: box-shadow .3s; }
+
 .section-title { color: var(--muted); font-size: .9rem; text-transform: uppercase; letter-spacing: .12em; margin: 28px 0 12px; }
 
 select { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 18px) 55%, calc(100% - 13px) 55%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 32px; }

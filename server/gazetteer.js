@@ -10,7 +10,7 @@ import zlib from 'node:zlib';
 const DATA = new URL('../data/cities.tsv.gz', import.meta.url);
 
 // Compact storage: one slot per city in typed arrays, names map to slot numbers.
-let lat, lon, pop, cc, admin;
+let lat, lon, pop, cc, admin, names;
 let index = null; // Map<key, slot | slot[]> sorted by population (one city = plain number)
 let byCountry = null; // Map<cc, string[] keys> for fuzzy lookups
 let bigKeys = []; // cities with 50k+ people: typo lookups when no country is known
@@ -33,6 +33,7 @@ export function initGazetteer(keyFn) {
   pop = new Uint32Array(n);
   cc = new Array(n);
   admin = new Array(n);
+  names = new Array(n);
   const intern = new Map();
   const str = (v) => {
     let x = intern.get(v);
@@ -56,6 +57,7 @@ export function initGazetteer(keyFn) {
     const [name, alt, c, a, p, la, lo] = lines[i].split('\t');
     cc[i] = str(c);
     admin[i] = str(a);
+    names[i] = name.replace(/,/g, ''); // display name for suggestions ("Washington D.C.")
     pop[i] = Number(p);
     lat[i] = Number(la);
     lon[i] = Number(lo);
@@ -73,7 +75,7 @@ const slots = (k) => {
   const v = index.get(k);
   return v === undefined ? [] : typeof v === 'number' ? [v] : v;
 };
-const rec = (i) => ({ cc: cc[i], admin: admin[i], pop: pop[i], lat: lat[i], lon: lon[i] });
+const rec = (i) => ({ name: names[i], cc: cc[i], admin: admin[i], pop: pop[i], lat: lat[i], lon: lon[i] });
 
 // Edit distance where swapping two neighbouring letters counts once ("bosie" ->
 // "boise"). Gives up early once the distance must exceed `max`.
@@ -99,8 +101,8 @@ function levenshtein(a, b, max) {
 export { levenshtein };
 
 const squash = (k) => k.replace(/ /g, '');
-// Inside a known country a 4-letter name may have one typo ("Ledn" -> León, "lasi" -> Iași).
-const maxTypos = (len, inCountry) => (len >= 9 ? 2 : len >= 5 || (inCountry && len >= 4) ? 1 : 0);
+// No typo matching for names under 5 letters: "Lyon" must not become "Lynn".
+const maxTypos = (len) => (len >= 9 ? 2 : len >= 5 ? 1 : 0);
 
 export function hasKey(key) {
   return Boolean(index?.has(key));
@@ -133,7 +135,7 @@ export function lookupCity(key, { cc = null, admin = null, exact = false } = {})
     else if (sq.length >= minPrefix && (k.startsWith(key + ' ') || (sq.length >= 7 && squash(k).startsWith(sq)))) found.push(k);
   }
   if (!found.length) {
-    const max = maxTypos(sq.length, Boolean(cc));
+    const max = maxTypos(sq.length);
     if (max) {
       const typoKeys = cc ? byCountry.get(cc) ?? [] : bigKeys;
       let best = max + 1;

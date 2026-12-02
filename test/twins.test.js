@@ -111,7 +111,6 @@ test('locations: second round of real-world cases', () => {
   // OCR damage in clues
   assert.equal(placeStatus('Bricdlgetown,', 'Bridgetown, Barbados'), 'match');
   assert.equal(placeStatus('Andorrala Vella,', 'Andorra la Vella'), 'match');
-  assert.equal(placeStatus('lasi, Romania', 'Iasi'), 'match');
 });
 
 test('artists and genres: spelling variants match', async () => {
