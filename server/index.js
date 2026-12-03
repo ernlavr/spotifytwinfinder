@@ -31,8 +31,12 @@ function warmPlaceCache() {
   const slice = () => {
     const end = Math.min(i + 20, profiles.length);
     for (; i < end; i++) {
-      parsePlace(profiles[i].self?.place);
-      parsePlace(profiles[i].twin?.place, { cityFirst: true });
+      try {
+        parsePlace(profiles[i].self?.place);
+        parsePlace(profiles[i].twin?.place, { cityFirst: true });
+      } catch (err) {
+        console.error('Warm-up skipped a profile:', err); // never crash the server over one entry
+      }
     }
     if (i < profiles.length) setImmediate(slice);
     else console.log(`Read ${profiles.length} profiles' places in ${Date.now() - started} ms`);
