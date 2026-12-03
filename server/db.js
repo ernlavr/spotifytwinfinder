@@ -123,26 +123,41 @@ export function openDatabase(file = DB_PATH) {
       updatedAt: r.updated_at,
     };
 
-  // Every results page scans everyone, so keep the parsed list in memory and
-  // reread it only after a write. Callers must not modify the returned objects.
+  // Every results page scans everyone, so keep the parsed list in memory.
+  // A write swaps just the one profile into a new list: the other profile
+  // objects stay the same, so caches keyed by them (artist keys etc.) stay
+  // warm. Callers must not modify the returned objects.
   let everyone = null;
   let tasteOpen = null; // Set of ids; deleting a profile removes its row too
-  const changed = (result) => {
+  const reload = (result) => {
     everyone = null;
+    tasteOpen = null;
+    return result;
+  };
+  const swapIn = (id, result) => {
+    if (everyone) {
+      const fresh = fromRow(stmt.get.get(id));
+      const rest = everyone.filter((p) => p.id !== id);
+      everyone = fresh ? [...rest, fresh] : rest;
+    }
+    return result;
+  };
+  const dropOut = (id, result) => {
+    if (everyone) everyone = everyone.filter((p) => p.id !== id);
     tasteOpen = null;
     return result;
   };
 
   return {
     raw: db,
-    insertProfile: (p) => changed(stmt.insert.run(toRow(p))),
-    updateProfile: (p) => changed(stmt.update.run(toRow(p))),
+    insertProfile: (p) => swapIn(p.id, stmt.insert.run(toRow(p))),
+    updateProfile: (p) => swapIn(p.id, stmt.update.run(toRow(p))),
     getProfile: (id) => fromRow(stmt.get.get(id)),
     // Matching scans everyone in memory: fine up to ~100k profiles.
     allProfiles: () => (everyone ??= stmt.all.all().map(fromRow)),
-    deleteProfile: (id) => changed(stmt.remove.run(id).changes > 0),
+    deleteProfile: (id) => dropOut(id, stmt.remove.run(id).changes > 0),
     countProfiles: () => stmt.count.get().n,
-    purgeOlderThan: (days) => changed(stmt.purge.run(`-${Number(days)} days`).changes),
+    purgeOlderThan: (days) => reload(stmt.purge.run(`-${Number(days)} days`).changes),
     addRequest: (from, to) => stmt.addRequest.run(from, to),
     removeRequest: (from, to) => stmt.removeRequest.run(from, to),
     requestsFrom: (id) => new Set(stmt.requestsFrom.all(id).map((r) => r.to_id)),

@@ -9,7 +9,7 @@ import { computeDiagnostics } from './diagnostics.js';
 import { Worker } from 'node:worker_threads';
 import { checkProfile } from './inputcheck.js';
 import { buildTasteIndex, similarPeople, tasteMatch } from './taste.js';
-import { countPotentialPairs } from './potential.js';
+import { potentialPairSteps } from './potential.js';
 import { STAR_SIGNS, LISTEN_TIMES } from '../public/js/parse.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -200,31 +200,44 @@ export function createApp(db, env = process.env) {
   app.get('/api/config', (req, res) => res.json({ totalProfiles: db.countProfiles() }));
 
   // Everyone's artists and genres, indexed. Signups change the profile list all
-  // the time, so a rebuilt index is reused for 30 seconds; the person asking is
+  // the time, so a rebuilt index is reused for 5 minutes; the person asking is
   // always read from their current profile.
   let taste = null;
   const tasteIndex = () => {
     const everyone = db.allProfiles();
-    if (!taste || (taste.list !== everyone && Date.now() - taste.index.builtAt > 30_000)) {
+    if (!taste || (taste.list !== everyone && Date.now() - taste.index.builtAt > 5 * 60_000)) {
       taste = { list: everyone, index: buildTasteIndex(everyone) };
     }
     return taste.index;
   };
 
-  // Likely twin pairs not confirmed yet (see potential.js). Takes a second or
-  // two, so it runs in a worker thread at most every 10 minutes.
+  // Likely twin pairs not confirmed yet (see potential.js). Runs on the main
+  // thread, where places and artists are already read, in slices of a few
+  // milliseconds so visitors are answered in between. A separate thread would
+  // have to load the city list and read every place again each time.
+  const POTENTIAL_EVERY = 30 * 60_000;
   let potential = { at: 0, value: null, running: false };
   const refreshPotential = () => {
-    if (potential.running || Date.now() - potential.at < 10 * 60_000) return;
-    if (db.raw.memory) { // tests: no file for a worker to open
-      potential = { at: Date.now(), value: countPotentialPairs(db.allProfiles(), db.twinPairs()), running: false };
-      return;
-    }
+    if (potential.running || Date.now() - potential.at < POTENTIAL_EVERY) return;
     potential.running = true;
-    const worker = new Worker(new URL('./diagnostics-worker.js', import.meta.url), { workerData: { file: db.raw.name, task: 'potential' } });
-    worker.once('message', ({ data }) => { potential = { ...potential, at: Date.now(), value: data }; });
-    worker.once('error', (err) => console.error('Potential matches failed:', err));
-    worker.once('exit', () => { potential.running = false; });
+    const steps = potentialPairSteps(db.allProfiles(), db.twinPairs(), tasteIndex());
+    const slice = () => {
+      try {
+        const until = Date.now() + 8;
+        let r;
+        do r = steps.next(); while (!r.done && Date.now() < until);
+        if (!r.done) return void setImmediate(slice);
+        potential = { at: Date.now(), value: r.value, running: false };
+      } catch (err) {
+        console.error('Potential matches failed:', err);
+        potential = { ...potential, at: Date.now(), running: false };
+      }
+    };
+    if (db.raw.memory) { // tests: finish at once
+      let r = steps.next();
+      while (!r.done) r = steps.next();
+      potential = { at: Date.now(), value: r.value, running: false };
+    } else setImmediate(slice);
   };
 
   const statsMin = Number(env.STATS_MIN_COUNT) || 2;
@@ -311,16 +324,18 @@ export function createApp(db, env = process.env) {
   // Candidates for "who is my twin". Names and contact details stay hidden
   // until both people have said "that's my twin".
   // Comparing against everyone is the costliest thing the server does, and people
-  // reload their results a lot. Reuse a person's list for a minute unless their
-  // own clues or twin requests changed; new signups show up at the next refresh.
+  // reload their results a lot. Reuse a person's list for 10 minutes unless
+  // their own clues or twin requests changed. A newcomer is compared with
+  // everyone at once, so they see their twin straight away; the twin sees the
+  // newcomer within 10 minutes.
   const matchCache = new Map();
-  const MATCH_TTL = 60_000;
+  const MATCH_TTL = 10 * 60_000;
   const cachedCandidates = (me, always) => {
     const key = `${JSON.stringify([me.self, me.twin])}|${[...always].sort().join(',')}`;
     const now = Date.now();
     const hit = matchCache.get(me.id);
     if (hit && hit.key === key && now - hit.at < MATCH_TTL) return hit;
-    if (matchCache.size > 5000) for (const [id, v] of matchCache) if (now - v.at >= MATCH_TTL) matchCache.delete(id);
+    if (matchCache.size > 20_000) for (const [id, v] of matchCache) if (now - v.at >= MATCH_TTL) matchCache.delete(id);
     const everyone = db.allProfiles();
     const entry = { key, at: now, poolSize: everyone.length, candidates: findCandidates(me, everyone, { limit: 5, always }) };
     matchCache.set(me.id, entry);

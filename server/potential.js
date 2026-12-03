@@ -10,9 +10,18 @@ import { buildTasteIndex } from './taste.js';
 
 export const LIKELY = 0.75;
 
-export function countPotentialPairs(profiles, twinPairs = new Set(), index = buildTasteIndex(profiles)) {
-  const N = profiles.length;
-  const people = index.people;
+export function countPotentialPairs(profiles, twinPairs, index) {
+  const steps = potentialPairSteps(profiles, twinPairs, index);
+  let r = steps.next();
+  while (!r.done) r = steps.next();
+  return r.value;
+}
+
+// Same count, pausing (yield) every `every` people so the server can answer
+// requests in between; the return value is the count.
+export function* potentialPairSteps(profiles, twinPairs = new Set(), index = buildTasteIndex(profiles), every = 50) {
+  const people = index.people; // may be a few minutes older than `profiles`; use its own list
+  const N = people.length;
   const noArtists = [];
   people.forEach((p, i) => { if (!p.artists.length) noArtists.push(i); });
   const top = new Array(N).fill(null); // best { j, bits } per person
@@ -25,6 +34,7 @@ export function countPotentialPairs(profiles, twinPairs = new Set(), index = bui
     if (!top[j] || bits > top[j].bits) top[j] = { j: i, bits };
   };
   for (let i = 0; i < N; i++) {
+    if (i % every === 0) yield;
     if (!people[i].artists.length) {
       for (let j = i + 1; j < N; j++) consider(i, j);
       continue;
