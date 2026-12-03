@@ -181,3 +181,12 @@ test('terms of use page is served at /terms', async () => {
   assert.equal(res.status, 200);
   assert.match(await res.text(), /Terms of Use[\s\S]*as is/);
 });
+
+test('a place that is only symbols or emoji never breaks matching or stats', async () => {
+  const odd = { ...cy, displayName: 'Odd', self: { place: '🇩🇰', age: 30, starSign: 'Leo' }, twin: { place: '—, Denmark', age: 30, starSign: 'Leo', listens: 'Morning' } };
+  const r = await call('/api/profiles', { method: 'POST', body: odd });
+  assert.equal(r.status, 201);
+  const m = await call(`/api/profiles/${r.data.profile.id}/matches`, { token: r.data.editToken });
+  assert.equal(m.status, 200);
+  assert.equal((await call('/api/stats')).status, 200);
+});

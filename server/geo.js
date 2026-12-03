@@ -366,6 +366,7 @@ const cityExists = (text) => cityVariants(text).all.some((k) => hasKey(k));
 // Find the city, exact spellings first, then typos / cut-off names / alias typos.
 function resolveCity(text, cc, admin) {
   const { core, all } = cityVariants(text);
+  if (!core.length) return { key: '', hits: [], exact: false }; // only symbols, e.g. "🇩🇰" or "—"
   for (const k of all) {
     const hits = lookupCity(k, { cc, admin, exact: true });
     if (hits.length) return { key: k, hits, exact: true };
@@ -522,10 +523,21 @@ export function parsePlace(place, { cityFirst = false } = {}) {
   let hit = cache.get(text);
   if (!hit) {
     if (cache.size > 50_000) cache.clear();
-    hit = Object.freeze(parsePlaceUncached(text, cityFirst));
+    hit = Object.freeze(safeParse(text, cityFirst));
     cache.set(text, hit);
   }
   return hit;
+}
+
+// Every page reads everyone's places, so one odd entry must never take the
+// server down: an unreadable place counts as "no place given".
+function safeParse(text, cityFirst) {
+  try {
+    return parsePlaceUncached(text, cityFirst);
+  } catch (err) {
+    console.error(`Could not read place ${JSON.stringify(text.slice(0, 80))}:`, err);
+    return parsePlaceUncached('', cityFirst);
+  }
 }
 
 function bigCityIn(text, opts) {
